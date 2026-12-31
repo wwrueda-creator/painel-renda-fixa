@@ -25,10 +25,11 @@ export function mudancas(antes, depois) {
 }
 
 // Resumo do FGC em uma linha. Vazio quando está tudo dentro do limite.
-export function resumoFGC({ acimaDoLimite, acimaDoTetoGlobal }, noVencimento) {
+export function resumoFGC({ acimaDoLimite, acimaDoTetoGlobal }, noVencimento, tetoNoVencimento) {
   return [
     ...(acimaDoLimite.length ? [`acima do limite: ${acimaDoLimite.join(', ')}`] : []),
     ...(acimaDoTetoGlobal ? ['total acima do teto'] : []),
+    ...(tetoNoVencimento ? ['total pode passar do teto no vencimento'] : []),
     ...(noVencimento.length ? [`pode passar no vencimento: ${noVencimento.map((b) => b.instituicao).join(', ')}`] : []),
   ].join(' · ');
 }

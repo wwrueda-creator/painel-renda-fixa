@@ -116,7 +116,7 @@ export function fgc(titulos) {
     if (!cobertos.includes(t.tipo)) continue;
     const chave = chaveBanco(t.instituicao);
     const banco = bancos.get(chave) ?? { nome: t.instituicao, valor: 0 };
-    banco.valor += t.valor;
+    banco.valor = centavos(banco.valor + t.valor);
     bancos.set(chave, banco);
   }
   const porInstituicao = Object.fromEntries([...bancos.values()].map((b) => [b.nome, b.valor]));
@@ -138,13 +138,26 @@ function fgcNoVencimento(titulos, indices, jaAcima) {
   }
   const acima = new Set(jaAcima.map(chaveBanco));
   return [...bancos].filter(([chave]) => !acima.has(chave)).flatMap(([, lista]) => {
-    // Em cada data de vencimento, soma só o que ainda está aplicado naquele dia.
-    const maior = lista.map(({ vencimento: data }) => ({
-      data,
-      valor: lista.reduce((s, t) => s + (t.inicio <= data && t.vencimento >= data ? brutoEm(t, data, indices) : 0), 0),
-    })).reduce((a, b) => (b.valor > a.valor ? b : a));
+    const maior = lista.map(({ vencimento: data }) => ({ data, valor: aplicadoEm(lista, data, indices) }))
+      .reduce((a, b) => (b.valor > a.valor ? b : a));
     return maior.valor > limite ? [{ instituicao: lista[0].instituicao, ...maior }] : [];
   });
+}
+
+// Soma só o que ainda está aplicado naquele dia.
+const aplicadoEm = (lista, data, indices) => centavos(lista.reduce((s, t) =>
+  s + (t.inicio <= data && t.vencimento >= data ? brutoEm(t, data, indices) : 0), 0));
+
+// Teto global projetado: em cada vencimento, soma os bancos (cada um só até o limite). Devolve o maior, se passar.
+function tetoNoVencimento(titulos, indices) {
+  const { porInstituicao: limite, tetoGlobal, cobertos } = REGRAS.fgc;
+  const lista = titulos.filter((t) => cobertos.includes(t.tipo));
+  const bancos = [...new Set(lista.map((t) => chaveBanco(t.instituicao)))]
+    .map((chave) => lista.filter((t) => chaveBanco(t.instituicao) === chave));
+  const maior = lista.map(({ vencimento: data }) => ({
+    data, valor: centavos(bancos.reduce((s, b) => s + Math.min(aplicadoEm(b, data, indices), limite), 0)),
+  })).reduce((a, b) => (b.valor > a.valor ? b : a), { valor: 0 });
+  return maior.valor > tetoGlobal ? maior : null;
 }
 
 export function situacaoVencimento(vencimento, hoje) {
@@ -232,15 +245,25 @@ function valorDeMercado(t, data, indices) {
   const oficial = preco && t.quantidade && indices.precos.data >= t.inicio && data >= indices.precos.data
     ? { data: indices.precos.data, valor: centavos(preco * t.quantidade) } : null;
   const usarOficial = oficial && (!doExtrato || oficial.data > doExtrato.data);
-  // Preço muito longe do extrato: o título guardado pode ser outro (ex.: paga juros semestrais).
-  const longe = usarOficial && ['Tesouro IPCA+', 'Tesouro Prefixado'].includes(t.tipo) && t.valorExtrato
-    && Math.abs(oficial.valor / t.valorExtrato - 1) > REGRAS.diferencaMaximaPreco;
+  // Preço muito longe do esperado: o título guardado pode ser outro (juros semestrais) ou a quantidade está errada.
+  let esperado = ['Tesouro IPCA+', 'Tesouro Prefixado'].includes(t.tipo) ? t.valorExtrato : undefined;
+  // Selic só cresce: compara com o extrato (ou o aplicado) corrigido pela própria Selic até a data do preço.
+  if (usarOficial && t.tipo === 'Tesouro Selic') {
+    const base = t.valorExtrato ? { ...t, aplicado: t.valorExtrato, inicio: t.dataExtrato } : t;
+    esperado = base.inicio < oficial.data ? brutoEm(base, oficial.data, indices) : base.aplicado;
+  }
+  const longe = Boolean(usarOficial && esperado && Math.abs(oficial.valor / esperado - 1) > REGRAS.diferencaMaximaPreco);
   if (usarOficial && !longe) return { ...oficial, origem: 'preço oficial' };
-  return doExtrato ? { ...doExtrato, origem: 'extrato', ...(longe && { precoRecusado: true }) } : null;
+  return doExtrato ? { ...doExtrato, origem: 'extrato', ...(longe && { precoRecusado: true }) }
+    : longe ? { precoRecusado: true } : null;
 }
 
 export const rendimentoAoAno = (aplicado, liquido, dias) =>
   (dias > 0 ? (liquido / aplicado) ** (365 / dias) - 1 : 0);
+
+// Rendimento ao ano para comparar; null quando ainda é cedo.
+export const anual = (aplicado, liquido, dias) =>
+  (dias >= REGRAS.diasMinimosParaAnualizar ? rendimentoAoAno(aplicado, liquido, dias) : null);
 
 const ehTesouro = (t) => t.tipo.startsWith('Tesouro');
 const menor = (a, b) => (a < b ? a : b);
@@ -253,7 +276,7 @@ const valorMedio = (a, b) => (Math.abs(b - a) < 0.01 ? a : (b - a) / Math.log(b 
 function posicoes(titulos, data, indices, mercado = false) {
   const fontes = titulos.map((t) => (mercado && ehTesouro(t) && data < t.vencimento ? valorDeMercado(t, data, indices) : null));
   const brutos = titulos.map((t, k) => {
-    if (fontes[k]) return fontes[k].valor;
+    if (fontes[k]?.valor) return fontes[k].valor;
     return data > t.inicio ? brutoEm(t, menor(data, t.vencimento), indices) : t.aplicado;
   });
   const medios = titulos.map((t, k) => valorMedio(t.aplicado, brutos[k]));
@@ -268,7 +291,8 @@ function posicoes(titulos, data, indices, mercado = false) {
       const anual = base * REGRAS.custodiaTesouro.aoAno;
       custodia = centavos(anual * Math.max(diasCorridos(t.inicio, fim), 0) / 365);
     }
-    return { ...r, custodia, liquido: centavos(r.liquido - custodia), fonte: fontes[k] };
+    return { ...r, custodia, liquido: centavos(r.liquido - custodia), fonte: fontes[k]?.valor ? fontes[k] : null,
+      precoRecusado: Boolean(fontes[k]?.precoRecusado) };
   });
 }
 
@@ -286,6 +310,7 @@ export function carteira(titulos, hoje, indices) {
     dias: Math.max(diasCorridos(t.inicio, menor(ate, t.vencimento)), 0),
     venc: situacaoVencimento(t.vencimento, hoje),
     encerrado: encerrado(t, hoje),
+    futura: t.inicio > hoje,
     problema: naoSuportado(t),
   });
   const linhas = ordenados.map((t) => {
@@ -316,6 +341,7 @@ export function carteira(titulos, hoje, indices) {
     },
     fgc: garantia,
     fgcVencimento: fgcNoVencimento(abertos, indices, garantia.acimaDoLimite),
+    fgcTetoVencimento: garantia.acimaDoTetoGlobal ? null : tetoNoVencimento(abertos, indices),
   };
 }
 
@@ -325,8 +351,12 @@ export function proximos(abertas) {
   return { itens, proximo: abertas[0] ?? null };
 }
 
+// Venceram há pouco (sem resgate marcado): o total caiu e o dinheiro deve ter caído na conta.
+export const venceuHaPouco = (encerradas) =>
+  encerradas.filter((l) => !l.resgatado && -l.venc.dias <= REGRAS.venceuHaPoucoDias);
+
 // Pontos [data, rendimento líquido acumulado em %] no fim de cada mês, até hoje.
-export function serie(t, hoje, indices) {
+export function serie(t, hoje, indices, todos = [t]) {
   const fim = menor(hoje, t.vencimento);
   const datas = [];
   const d = new Date(tempo(t.inicio));
@@ -336,7 +366,13 @@ export function serie(t, hoje, indices) {
     if (ultimoDia > t.inicio) datas.push(ultimoDia);
   }
   if (fim > t.inicio) datas.push(fim);
-  return [[t.inicio, 0], ...datas.map((data) => [data, (posicoes([t], data, indices, data === fim)[0].liquido / t.aplicado - 1) * 100])];
+  // A isenção do Selic é dividida com os outros títulos que estavam na carteira em cada data (como na tabela).
+  const naCarteira = (data) => todos.filter((o) => o === t || (data === hoje ? !encerrado(o, hoje)
+    : o.inicio < data && o.vencimento >= data && !(o.resgatado && o.resgatado <= data)));
+  return [[t.inicio, 0], ...datas.map((data) => {
+    const juntos = naCarteira(data);
+    return [data, (posicoes(juntos, data, indices, data === fim)[juntos.indexOf(t)].liquido / t.aplicado - 1) * 100];
+  })];
 }
 
 // Limites para pegar taxa digitada errada (não são regra de imposto nem de taxa).
@@ -364,7 +400,8 @@ export function compararOferta(linhas, oferta, hoje, indices) {
   const aliquotaNova = isenta && dataCompra > REGRAS.lciLca.isentasSeEmitidasAte ? REGRAS.lciLca.aliquotaDepois : 0;
   const minimo = { LCI: REGRAS.prazoMinimo.lciSemIndice, LCA: REGRAS.prazoMinimo.lcaSemIndice }[oferta.tipo];
   return abertas.filter((l) => l.vencimento > hoje).map((l) => {
-    const comparavel = oferta.vencimento >= l.vencimento;
+    const venceAntes = l.vencimento <= dataCompra;
+    const comparavel = !venceAntes && oferta.vencimento >= l.vencimento;
     const r = comparavel ? manterOuTrocar({
       hoje,
       dataCompra,
@@ -377,6 +414,9 @@ export function compararOferta(linhas, oferta, hoje, indices) {
         brutoAte: (valor) => brutoEm({ ...oferta, aplicado: valor, inicio: dataCompra }, l.vencimento, indices),
       },
     }) : { manter: l.fim.liquido, trocar: null, diferenca: null };
+    const comum = { id: l.id, nome: l.nome, instituicao: l.instituicao, vencimento: l.vencimento, ...r, comparavel, venceAntes, dataCompra,
+      aliquota: isenta ? aliquotaNova : null };
+    if (venceAntes) return { ...comum, avisos: [`vence antes de dar para trocar (a compra da oferta só seria em ${dataCompra.split('-').reverse().join('/')})`] };
     const avisos = [];
     if (!comparavel) avisos.push('a oferta acaba antes deste título: não dá para comparar direto, porque não se sabe quanto o dinheiro renderia depois');
     if (!l.liquidez) avisos.push('este título não permite resgate antecipado');
@@ -385,9 +425,18 @@ export function compararOferta(linhas, oferta, hoje, indices) {
     if (aliquotaNova) avisos.push(`considerando a compra em ${dataCompra.split('-').reverse().join('/')} (próximo dia útil), já com IR de ${Math.round(aliquotaNova * 100)}%`);
     if (minimo && oferta.vencimento < somarMeses(dataCompra, minimo)) avisos.push(`prazo menor que o mínimo de ${minimo} meses para ${oferta.tipo}`);
     const banco = chaveBanco(oferta.instituicao);
-    const jaNoBanco = abertas.reduce((s, o) => s + (o.id !== l.id && chaveBanco(o.instituicao) === banco && REGRAS.fgc.cobertos.includes(o.tipo) ? o.hoje.bruto : 0), 0);
-    if (jaNoBanco + l.hoje.liquido > REGRAS.fgc.porInstituicao) avisos.push(`passaria do limite do FGC em ${oferta.instituicao}`);
-    return { id: l.id, nome: l.nome, instituicao: l.instituicao, vencimento: l.vencimento, ...r, comparavel, dataCompra, aliquota: isenta ? aliquotaNova : null, avisos };
+    const outros = abertas.filter((o) => o.id !== l.id && chaveBanco(o.instituicao) === banco && REGRAS.fgc.cobertos.includes(o.tipo));
+    const jaNoBanco = outros.reduce((s, o) => s + o.hoje.bruto, 0);
+    const limite = REGRAS.fgc.porInstituicao;
+    if (centavos(jaNoBanco + l.hoje.liquido) > limite) avisos.push(`passaria do limite do FGC em ${oferta.instituicao}`);
+    else if (oferta.vencimento > dataCompra) {
+      // Projeção: o dinheiro trocado cresce até o vencimento da oferta, junto com o que continua no banco.
+      const nova = { ...oferta, aplicado: l.hoje.liquido, inicio: dataCompra };
+      const datas = [...outros.map((o) => o.vencimento).filter((d) => d > dataCompra && d < oferta.vencimento), oferta.vencimento].sort();
+      const passa = datas.find((d) => centavos(brutoEm(nova, d, indices) + aplicadoEm(outros, d, indices)) > limite);
+      if (passa) avisos.push(`pode passar do limite do FGC em ${oferta.instituicao} até ${passa.split('-').reverse().join('/')} (projeção)`);
+    }
+    return { ...comum, avisos };
   });
 }
 

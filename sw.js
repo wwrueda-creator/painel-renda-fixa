@@ -1,7 +1,7 @@
 // Funciona sem internet: tenta a rede primeiro e usa a cópia guardada se falhar.
 // Só os caches com este prefixo são do painel: outras páginas do mesmo endereço não são tocadas.
 const PREFIXO = 'painel-';
-const CACHE = `${PREFIXO}v7`;
+const CACHE = `${PREFIXO}v8`;
 const ESPERA = 4000; // depois disso, com internet fraca, usa a cópia guardada
 const ARQUIVOS = ['./', 'index.html', 'estilo.css', 'app.js', 'calculos.js', 'regras.js', 'carteira-ficticia.js', 'importacao.js', 'textos.js', 'armazenamento.js', 'PEDIDO-IMPORTACAO.md',
   'dados/indices.json', 'dados/precos.json', 'manifest.webmanifest', 'icones/icone-180.png', 'icones/icone-192.png', 'icones/icone-512.png'];

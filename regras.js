@@ -82,4 +82,6 @@ export const REGRAS = {
   diferencaMaximaPreco: 0.20,
   avisoVencimentoDias: 30, // escolha do dono do painel, não é lei
   avisoOfertaVelhaDias: 7, // escolha do painel: depois disso, pede para confirmar se a oferta ainda vale
+  diasMinimosParaAnualizar: 30, // escolha do painel (não é lei): antes disso "ao ano" engana
+  venceuHaPoucoDias: 30, // escolha do painel: por quanto tempo o resumo lembra o que venceu
 };

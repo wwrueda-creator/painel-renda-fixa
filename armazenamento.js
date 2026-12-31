@@ -69,6 +69,38 @@ export function gravar(loja, antes, { titulos = antes.titulos, separados = antes
   }
 }
 
+// Restaura tudo ou nada: se a oferta falhar, os títulos voltam como eram. Oferta undefined = não mexer.
+export function restaurar(loja, antes, novo, oferta) {
+  let velho;
+  try { velho = Object.values(CHAVES).map((chave) => [chave, loja.getItem(chave)]); } catch { throw new Error(SEM_GRAVAR); }
+  try {
+    gravar(loja, antes, novo);
+    if (oferta === null) loja.removeItem(CHAVES.oferta);
+    else if (oferta !== undefined) loja.setItem(CHAVES.oferta, JSON.stringify(oferta));
+  } catch {
+    try {
+      // Os separados voltam primeiro, para não se perderem se algo falhar no meio.
+      for (const [chave, valor] of velho.sort(([c]) => (c === CHAVES.separados ? -1 : 1))) {
+        if (loja.getItem(chave) === valor) continue;
+        if (valor === null) loja.removeItem(chave); else loja.setItem(chave, valor);
+      }
+    } catch {
+      throw new Error('O aparelho gravou só uma parte da cópia. Confira os seus títulos e a oferta.');
+    }
+    throw new Error(SEM_GRAVAR);
+  }
+}
+
+// Onde está agora o título com problema que aparecia na tela (outra aba pode ter mudado a lista).
+export const posicaoSeparado = (agora, titulo) =>
+  agora.separados.findIndex((s) => JSON.stringify(s.titulo) === JSON.stringify(titulo));
+
+// "Salvar o que está guardado": leva também os títulos separados, se houver.
+export function paraSalvarIlegivel(meus, oferta) {
+  if (!meus.separados.length) return meus.cru;
+  return JSON.stringify({ versao: 1, titulos: [], oferta, separados: meus.separados.map((s) => s.titulo), ilegivel: meus.cru }, null, 2);
+}
+
 // Devolve o que gravar quando o título separado número k foi corrigido.
 export function corrigirSeparado(antes, k, novo) {
   let id = typeof novo.id === 'string' && novo.id ? novo.id : 't1';
