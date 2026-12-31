@@ -107,11 +107,48 @@ export function manterOuTrocar({ hoje, vencimento, liquidoNoVencimento, liquidoH
 
 // ---------- Contas da carteira ----------
 
+// Datas úteis do período, contando a inicial e não a final.
+function datasUteis(inicio, fim) {
+  const datas = [];
+  for (let t = tempo(inicio); t < tempo(fim); t += UM_DIA) if (diaUtil(t)) datas.push(new Date(t).toISOString().slice(0, 10));
+  return datas;
+}
+
+const mesSeguinte = (mes) => new Date(Date.UTC(Number(mes.slice(0, 4)), Number(mes.slice(5)), 1)).toISOString().slice(0, 7);
+
+// Com histórico, usa o que aconteceu em cada dia; sem ele, a taxa anual atual.
 export function brutoEm(t, data, indices) {
   const du = diasUteis(t.inicio, data);
   if (t.indexador === 'pre') return brutoPrefixado(t.aplicado, t.taxa, du);
-  if (t.indexador === 'ipca') return brutoIPCA(t.aplicado, indices.ipca, t.taxa, du);
-  return brutoPosFixado(t.aplicado, indices[t.indexador], t.taxa, du);
+  if (t.indexador === 'ipca') {
+    if (!indices.ipcaMensal) return brutoIPCA(t.aplicado, indices.ipca, t.taxa, du);
+    const noMes = {};
+    const inflacao = datasUteis(t.inicio, data).reduce((fator, dia) => {
+      const mes = dia.slice(0, 7);
+      const doMes = indices.ipcaMensal[mes];
+      if (doMes === undefined) return fator * (1 + indices.ipca) ** emAno(1);
+      noMes[mes] ??= diasUteis(`${mes}-01`, `${mesSeguinte(mes)}-01`);
+      return fator * (1 + doMes) ** (1 / noMes[mes]);
+    }, 1);
+    return t.aplicado * inflacao * (1 + t.taxa) ** emAno(du);
+  }
+  const historico = indices[`${t.indexador}Diario`];
+  if (!historico) return brutoPosFixado(t.aplicado, indices[t.indexador], t.taxa, du);
+  const atual = (1 + indices[t.indexador]) ** emAno(1) - 1;
+  return datasUteis(t.inicio, data).reduce((valor, dia) => valor * (1 + (historico[dia] ?? atual) * t.taxa), t.aplicado);
+}
+
+// Mais de 3 dias úteis sem atualizar.
+export const dadoVelho = (data, hoje) => diasUteis(data, hoje) > 3;
+
+// Valor de mercado do Tesouro hoje: preço oficial ou extrato, o que for mais recente (empate: extrato).
+function valorDeMercado(t, data, indices) {
+  const preco = indices.precos?.titulos?.[`${t.tipo}|${t.vencimento}`];
+  const doExtrato = t.valorExtrato && data >= t.dataExtrato ? { data: t.dataExtrato, valor: t.valorExtrato } : null;
+  const oficial = preco && t.quantidade && indices.precos.data >= t.inicio && data >= indices.precos.data
+    ? { data: indices.precos.data, valor: centavos(preco * t.quantidade) } : null;
+  if (oficial && (!doExtrato || oficial.data > doExtrato.data)) return { ...oficial, origem: 'preço oficial' };
+  return doExtrato ? { ...doExtrato, origem: 'extrato' } : null;
 }
 
 export const rendimentoAoAno = (aplicado, liquido, dias) =>
@@ -122,10 +159,11 @@ const menor = (a, b) => (a < b ? a : b);
 
 // Valor de cada título em uma data (sem crescer depois do vencimento).
 // A custódia do Tesouro é uma estimativa: 0,20% ao ano sobre o valor na data, proporcional aos dias.
-// Com "usarExtrato", o Tesouro vale o que o extrato informou (se a data pedida for igual ou posterior).
-function posicoes(titulos, data, indices, usarExtrato = false) {
-  const brutos = titulos.map((t) => {
-    if (usarExtrato && ehTesouro(t) && t.valorExtrato && data >= t.dataExtrato && data < t.vencimento) return t.valorExtrato;
+// Com "mercado", o Tesouro em aberto usa o preço oficial ou o do extrato.
+function posicoes(titulos, data, indices, mercado = false) {
+  const fontes = titulos.map((t) => (mercado && ehTesouro(t) && data < t.vencimento ? valorDeMercado(t, data, indices) : null));
+  const brutos = titulos.map((t, k) => {
+    if (fontes[k]) return fontes[k].valor;
     return data > t.inicio ? brutoEm(t, menor(data, t.vencimento), indices) : t.aplicado;
   });
   const selic = titulos.reduce((s, t, k) => s + (t.tipo === 'Tesouro Selic' ? brutos[k] : 0), 0);
@@ -139,7 +177,7 @@ function posicoes(titulos, data, indices, usarExtrato = false) {
       const anual = base * REGRAS.custodiaTesouro.aoAno;
       custodia = centavos(anual * Math.max(diasCorridos(t.inicio, fim), 0) / 365);
     }
-    return { ...r, custodia, liquido: centavos(r.liquido - custodia) };
+    return { ...r, custodia, liquido: centavos(r.liquido - custodia), fonte: fontes[k] };
   });
 }
 
@@ -232,6 +270,7 @@ export function validarTitulos(titulos) {
     if (typeof t.liquidez !== 'boolean') falha('liquidez');
     if (t.valorExtrato !== undefined && !(Number.isFinite(t.valorExtrato) && t.valorExtrato > 0)) falha('valorExtrato');
     if (t.valorExtrato !== undefined && !dataValida(t.dataExtrato)) falha('dataExtrato');
+    if (t.quantidade !== undefined && !(Number.isFinite(t.quantidade) && t.quantidade > 0)) falha('quantidade');
   });
   return titulos;
 }

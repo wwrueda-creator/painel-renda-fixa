@@ -32,8 +32,17 @@ function recalcular() {
 }
 
 // ---------- Pedaços de tela ----------
+const aviso = (texto) => `<div class="alerta">⚠ <span>${texto}</span></div>`;
+function dataDosDados() {
+  if (indices.exemplo) return aviso(`Taxas de exemplo (CDI ${P(indices.cdi * 100)}, Selic ${P(indices.selic * 100)}, IPCA ${P(indices.ipca * 100)} ao ano). Não são as taxas reais.`);
+  const precos = indices.precos?.data;
+  const velhos = [c.dadoVelho(indices.data, hoje) && 'CDI e Selic', precos && c.dadoVelho(precos, hoje) && 'preços do Tesouro',
+    c.diasCorridos(indices.ipcaData, hoje) > 75 && 'IPCA'].filter(Boolean);
+  return `<p class="leg">CDI e Selic de ${D(indices.data)} · IPCA de ${indices.ipcaData.slice(5, 7)}/${indices.ipcaData.slice(0, 4)}${precos ? ` · preços do Tesouro de ${D(precos)}` : ''}</p>
+${velhos.length ? aviso(`Dados velhos: ${velhos.join(', ')}. Os valores podem estar desatualizados.`) : ''}`;
+}
 const cabecalho = (nome) => `<header><h1>${nome}</h1><p>Posição em ${D(hoje)}${ficticia ? ' · carteira fictícia' : ''}</p></header>
-${indices.exemplo ? `<div class="alerta">⚠ <span>Taxas de exemplo (CDI ${P(indices.cdi * 100)}, Selic ${P(indices.selic * 100)}, IPCA ${P(indices.ipca * 100)} ao ano). Não são as taxas reais.</span></div>` : ''}`;
+${dataDosDados()}`;
 
 const alertaFGC = () => {
   const avisos = dados.fgc.acimaDoLimite.map((i) => `<div class="alerta">⚠ <span><b>FGC:</b> ${esc(i)} soma ${R(dados.fgc.porInstituicao[i])}, acima da garantia de ${R(REGRAS.fgc.porInstituicao)}.</span></div>`);
@@ -47,7 +56,7 @@ const listaVencimentos = (linhas) => `<ul class="linha">${linhas.map((l) => {
   return `<li class="${situacao === 'em dia' ? '' : 'urg'}"><time>${D(l.vencimento)}</time><span>${esc(l.nome)}<small>${esc(l.instituicao)} · ${texto}</small></span><b>${R(l.fim.liquido)}</b></li>`;
 }).join('')}</ul>`;
 
-const tabela = () => `<table class="tb"><thead><tr><th>Título</th><th>Aplicado</th><th>Bruto hoje</th><th>Imposto</th><th>Custódia</th><th>Líquido hoje</th><th>Ganho líquido</th><th>No vencimento</th></tr></thead><tbody>${dados.linhas.map((l) => `<tr><td><b>${esc(l.nome)}</b><small>${esc(l.instituicao)} · vence ${D(l.vencimento)}${l.tipo.startsWith('Tesouro') && l.valorExtrato ? ` · valor do extrato de ${D(l.dataExtrato)}` : ''}</small></td><td data-l="Aplicado">${R(l.aplicado)}</td><td data-l="Bruto hoje">${R(l.hoje.bruto)}</td><td data-l="Imposto">${R(l.hoje.ir + l.hoje.iof)}</td><td data-l="Custódia">${R(l.hoje.custodia)}</td><td data-l="Líquido hoje"><b>${R(l.hoje.liquido)}</b></td><td data-l="Ganho líquido">${delta(l.ganho)}</td><td data-l="No vencimento">${R(l.fim.liquido)}</td></tr>`).join('')}</tbody></table>`;
+const tabela = () => `<table class="tb"><thead><tr><th>Título</th><th>Aplicado</th><th>Bruto hoje</th><th>Imposto</th><th>Custódia</th><th>Líquido hoje</th><th>Ganho líquido</th><th>No vencimento</th></tr></thead><tbody>${dados.linhas.map((l) => `<tr><td><b>${esc(l.nome)}</b><small>${esc(l.instituicao)} · vence ${D(l.vencimento)}${l.hoje.fonte ? ` · ${l.hoje.fonte.origem} de ${D(l.hoje.fonte.data)}` : ''}</small></td><td data-l="Aplicado">${R(l.aplicado)}</td><td data-l="Bruto hoje">${R(l.hoje.bruto)}</td><td data-l="Imposto">${R(l.hoje.ir + l.hoje.iof)}</td><td data-l="Custódia">${R(l.hoje.custodia)}</td><td data-l="Líquido hoje"><b>${R(l.hoje.liquido)}</b></td><td data-l="Ganho líquido">${delta(l.ganho)}</td><td data-l="No vencimento">${R(l.fim.liquido)}</td></tr>`).join('')}</tbody></table>`;
 
 const comparacoes = () => {
   const oferta = ler('painel.oferta');
@@ -127,7 +136,7 @@ function desenhaLinhas() {
 // ---------- Conferência da importação ----------
 let pendente = null; // o que foi lido e ainda não foi gravado
 
-const ROTULOS = { nome: 'Nome', tipo: 'Tipo', instituicao: 'Instituição', aplicado: 'Aplicado (R$)', inicio: 'Data da aplicação', vencimento: 'Vencimento', indexador: 'Rendimento', taxa: 'Taxa (%)', liquidez: 'Resgate antecipado', valorExtrato: 'Valor no extrato (R$)', codigo: 'Código no extrato' };
+const ROTULOS = { nome: 'Nome', tipo: 'Tipo', instituicao: 'Instituição', aplicado: 'Aplicado (R$)', inicio: 'Data da aplicação', vencimento: 'Vencimento', indexador: 'Rendimento', taxa: 'Taxa (%)', liquidez: 'Resgate antecipado', valorExtrato: 'Valor no extrato (R$)', quantidade: 'Quantidade (Tesouro)', codigo: 'Código no extrato' };
 
 function campo(linha, k, nome) {
   const valor = linha[nome];
@@ -138,7 +147,7 @@ function campo(linha, k, nome) {
   else if (nome === 'indexador') controle = escolha([['pre', 'Prefixado (% ao ano)'], ['cdi', '% do CDI'], ['selic', '% da Selic'], ['ipca', 'IPCA + (% ao ano)']]);
   else if (nome === 'liquidez') controle = escolha([['true', 'Permite'], ['false', 'Não permite']]);
   else {
-    const tipo = ['inicio', 'vencimento'].includes(nome) ? 'date' : ['aplicado', 'taxa', 'valorExtrato'].includes(nome) ? 'number' : 'text';
+    const tipo = ['inicio', 'vencimento'].includes(nome) ? 'date' : ['aplicado', 'taxa', 'valorExtrato', 'quantidade'].includes(nome) ? 'number' : 'text';
     const mostrado = valor === undefined ? '' : nome === 'taxa' ? +(valor * 100).toFixed(4) : valor;
     controle = `<input data-linha="${k}" name="${nome}" type="${tipo}"${tipo === 'number' ? ' step="any" inputmode="decimal"' : ''} value="${esc(mostrado)}"${falta}>`;
   }
@@ -187,7 +196,7 @@ function corrigir(controle) {
   const linha = pendente.linhas[Number(controle.dataset.linha)];
   const { name, value } = controle;
   let valor = value.trim() === '' ? undefined : value.trim();
-  if (valor !== undefined && ['aplicado', 'valorExtrato'].includes(name)) valor = Number(valor) > 0 ? Number(valor) : undefined;
+  if (valor !== undefined && ['aplicado', 'valorExtrato', 'quantidade'].includes(name)) valor = Number(valor) > 0 ? Number(valor) : undefined;
   if (valor !== undefined && name === 'taxa') valor = Number(valor) > 0 ? Number(valor) / 100 : undefined;
   if (valor !== undefined && name === 'liquidez') valor = valor === 'true';
   linha[name] = valor;
@@ -352,7 +361,8 @@ let largura = innerWidth;
 addEventListener('resize', () => { if (innerWidth !== largura) { largura = innerWidth; desenhaLinhas(); } });
 
 try {
-  indices = await (await fetch('dados/indices.json')).json();
+  const abrir = async (arquivo) => (await fetch(arquivo)).json();
+  indices = { ...await abrir('dados/indices.json'), precos: await abrir('dados/precos.json') };
   mostrar();
 } catch (erro) {
   tela.textContent = `Não foi possível abrir o painel: ${erro.message}`;

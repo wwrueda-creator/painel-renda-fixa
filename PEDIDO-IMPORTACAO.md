@@ -33,7 +33,8 @@ seguindo o formato de PEDIDO-IMPORTACAO.md. Regras:
       "indexador": "cdi",
       "taxa": 1.00,
       "liquidez": true,
-      "valorExtrato": 1100.00
+      "valorExtrato": 1100.00,
+      "quantidade": 0.55
     }
   ]
 }
@@ -44,3 +45,4 @@ seguindo o formato de PEDIDO-IMPORTACAO.md. Regras:
 - `taxa`: em decimal. 100% do CDI = `1.00`; 92% = `0.92`; 12% ao ano = `0.12`; IPCA + 7% = `0.07`.
 - `liquidez`: `true` se permite resgate antes do vencimento.
 - `totalAplicado`: o total escrito no extrato (serve para conferir a soma). Se não houver, `null`.
+- `quantidade`: só para o Tesouro, a quantidade de títulos (permite usar o preço oficial do dia). Se não aparecer, `null`.

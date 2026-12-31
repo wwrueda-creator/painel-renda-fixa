@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const ICONES = ['icones/icone-180.png', 'icones/icone-192.png', 'icones/icone-512.png'];
-const JSON_LIBERADOS = ['package.json', '.claude/settings.json', 'dados/indices.json'];
+const JSON_LIBERADOS = ['package.json', '.claude/settings.json', 'dados/indices.json', 'dados/precos.json'];
 const EXTENSOES = /\.(pdf|png|jpe?g|heic|webp|gif|bmp|tiff?|csv|xlsx?|ods|ofx|qif|docx?|zip|7z|rar|json)$/i;
 const ASSINATURAS = [['%PDF', 'PDF'], ['\x89PNG', 'imagem PNG'], ['\xff\xd8\xff', 'imagem JPEG'], ['GIF8', 'imagem GIF'], ['PK\x03\x04', 'arquivo compactado ou planilha']];
 

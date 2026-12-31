@@ -1,0 +1,35 @@
+name: Atualizar índices e preços
+
+on:
+  schedule:
+    - cron: '37 11 * * 1-5' # dias úteis, 08:37 de Brasília
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/dados.yml
+      - scripts/atualizar-dados.mjs
+
+permissions:
+  contents: write
+
+concurrency: atualizar-dados
+
+jobs:
+  atualizar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      - run: node scripts/atualizar-dados.mjs
+      - name: Guardar o que mudou
+        run: |
+          git add dados/indices.json dados/precos.json
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Atualiza índices e preços"
+          git pull --rebase
+          git push

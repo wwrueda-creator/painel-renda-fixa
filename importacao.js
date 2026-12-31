@@ -32,6 +32,7 @@ export function lerImportacao(arquivo) {
     indexador: um(INDEXADORES, t?.indexador),
     taxa: numero(t?.taxa),
     liquidez: typeof t?.liquidez === 'boolean' ? t.liquidez : undefined,
+    quantidade: numero(t?.quantidade),
     valorExtrato: numero(t?.valorExtrato),
     dataExtrato: numero(t?.valorExtrato) ? (data(t?.dataExtrato) ?? extrato.data) : undefined,
   }));
