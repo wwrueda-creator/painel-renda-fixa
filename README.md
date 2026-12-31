@@ -17,9 +17,17 @@ A tarefa `.github/workflows/dados.yml` roda em dias úteis, às 08:37 de Brasíl
 
 A tarefa também roda quando o script ou o workflow mudam na branch `main`.
 
+A tarefa não grava (e fica vermelha no GitHub) se a resposta vier vazia, com valor fora dos limites, com data no futuro ou mais antiga que a gravada, com histórico menor, com preço que mudou mais de 1,5 vez ou com muitos títulos sumidos. Os limites ficam em `scripts/atualizar-dados.mjs`.
+
+## Publicar o site
+
+O workflow `.github/workflows/publicar.yml` publica no GitHub Pages depois de um envio para a `main` e depois da tarefa de dados. Vão só os arquivos do painel (lista em `scripts/publicar.mjs`), e só se a conferência de arquivos e `npm test` passarem. Para ligar: **Settings > Pages > Source: GitHub Actions**. Não use "Deploy from a branch", que publicaria o repositório inteiro.
+
 ## Bloqueio de arquivos pessoais
 
 Só entram no repositório os arquivos da lista em `scripts/bloqueio.mjs` (criou um arquivo novo? acrescente na lista). A conferência roda no aparelho (hooks do git e do Claude) e de novo no GitHub (`.github/workflows/bloqueio.yml`). No GitHub o arquivo **já foi enviado**: se a tarefa falhar, apague-o também do histórico.
+
+**O que o bloqueio não vê:** texto de extrato escrito dentro de um arquivo permitido (este README, um `.js`, um teste) passa. Dos dois JSON de `dados/` é conferido o formato, e dos ícones o tipo e o tamanho, não o desenho. O hook do Claude confere os arquivos enviados pelas ferramentas `push_files` e `create_or_update_file` do GitHub; outros caminhos (site do GitHub, outros programas e ferramentas) não são vigiados antes do envio. Leia o que vai enviar.
 
 ## Antes de publicar (pendente)
 

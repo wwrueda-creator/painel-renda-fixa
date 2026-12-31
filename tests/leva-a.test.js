@@ -209,7 +209,7 @@ test('54: corrigir um separado avisa se já há um igual; salvar o ilegível lev
 });
 
 test('sw.js com versão nova', () => {
-  assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /\$\{PREFIXO\}v8`/);
+  assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /\$\{PREFIXO\}v9`/);
 });
 
 test('78: dois títulos com o mesmo código e data não trocam de lugar ao reimportar', () => {

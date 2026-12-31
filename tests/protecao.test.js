@@ -89,7 +89,7 @@ function trabalhador({ rede, guardado = {}, nomes = [], esperas = [] }) {
   const ativar = () => new Promise((ok) => ouvintes.activate({ waitUntil: (p) => p.then(ok) }));
   return { pedir, ativar, apagados, cache };
 }
-const resposta = (corpo, ok = true, tipo = 'application/json') => ({ corpo, ok, headers: { get: () => tipo }, clone() { return this; } });
+const resposta = (corpo, ok = true, tipo = 'application/json') => ({ corpo, ok, headers: { get: () => tipo }, clone() { return this; }, json: async () => ({ data: '2026-12-30', cdi: 0.1 }) });
 const url = 'https://x/dados/precos.json';
 
 test('21: internet lenta usa a cópia guardada', async () => {
@@ -112,9 +112,9 @@ test('21: rede boa atualiza a cópia; sem cópia, espera a rede', async () => {
 });
 
 test('28: só apaga caches antigos do próprio painel', async () => {
-  const sw = trabalhador({ nomes: ['painel-v7', 'painel-v8', 'outro-app-v1'] });
+  const sw = trabalhador({ nomes: ['painel-v8', 'painel-v9', 'outro-app-v1'] });
   await sw.ativar();
-  assert.deepEqual(sw.apagados, ['painel-v7']);
+  assert.deepEqual(sw.apagados, ['painel-v8']);
 });
 
 test('sw.js guarda todos os arquivos que o painel usa sem internet', () => {

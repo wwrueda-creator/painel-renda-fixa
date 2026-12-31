@@ -58,7 +58,8 @@ function dataDosDados() {
   const precos = c.dataValida(indices.precos?.data) ? indices.precos.data : null;
   const velhos = [c.dadoVelho(indices.data, hoje) && 'CDI e Selic', precos && c.dadoVelho(precos, hoje) && 'preços do Tesouro',
     c.diasCorridos(indices.ipcaData, hoje) > 75 && 'IPCA'].filter(Boolean);
-  return `<p class="leg">CDI e Selic de ${D(indices.data)} · IPCA de ${indices.ipcaData.slice(5, 7)}/${indices.ipcaData.slice(0, 4)}${precos ? ` · preços do Tesouro de ${D(precos)}` : ''}</p>
+  const semPrecos = indices.precos ? '' : aviso('Os preços do Tesouro não puderam ser lidos. Os títulos do Tesouro usam o extrato ou uma estimativa.');
+  return `${semPrecos}<p class="leg">CDI e Selic de ${D(indices.data)} · IPCA de ${indices.ipcaData.slice(5, 7)}/${indices.ipcaData.slice(0, 4)}${precos ? ` · preços do Tesouro de ${D(precos)}` : ''}</p>
 ${velhos.length ? aviso(`Dados velhos: ${velhos.join(', ')}. Os valores podem estar desatualizados.`) : ''}`;
 }
 function avisosDosTitulos() {
@@ -210,7 +211,7 @@ function desenhaLinhas() {
   for (let v = MIN; v <= MAX; v += 5) g += `<line class="gr" x1="${L}" x2="${W - Rd}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}%</text>`;
   const rotulo = (t) => new Date(t).toLocaleDateString('pt-BR', { month: '2-digit', year: '2-digit', timeZone: 'UTC' });
   [[X0, 'start'], [(X0 + X1) / 2, 'middle'], [X1, 'end']].forEach(([t, a]) => { g += `<text x="${x(t)}" y="${H - 6}" text-anchor="${a}">${rotulo(t)}</text>`; });
-  const alturas = separar(series.map((s) => y(s.pontos.at(-1)[1])), 12, H - B);
+  const alturas = separar(series.map((s) => y(s.pontos.at(-1)[1])), 14, H - B);
   series.forEach((s, k) => {
     const opaco = foco === undefined || Number(foco) === k ? 1 : 0.15;
     const ultimo = s.pontos.at(-1);
@@ -356,8 +357,15 @@ async function abrirImportacao(arquivo) {
     pendente = lerImportacao(conteudo);
     mostrar();
   } catch (erro) {
-    document.getElementById('recado').textContent = `Não foi possível importar. ${erro.message}`;
+    erroDeImportacao(`Não foi possível importar. ${erro.message}`);
   }
+}
+
+// Logo abaixo do campo do arquivo, e rola até lá: no fim da tela ficaria atrás do menu.
+function erroDeImportacao(texto) {
+  const onde = document.getElementById('recado-importar');
+  onde.textContent = texto;
+  onde.scrollIntoView({ block: 'center' });
 }
 
 function corrigir(controle) {
@@ -395,7 +403,7 @@ function gravarImportacao() {
     mostrar();
     document.getElementById('recado').textContent = `Gravado: ${r.novos} novo(s), ${r.atualizados} atualizado(s).`;
   } catch (erro) {
-    document.getElementById('recado').textContent = `Não foi possível gravar. ${erro.message}`;
+    erroDeImportacao(`Não foi possível gravar. ${erro.message}`);
   }
 }
 
@@ -406,7 +414,7 @@ const TELAS = {
     return `${cabecalho('Resumo')}
 ${resumoRapido()}
 ${semAbertos() || `<div class="topo">
-<article class="card"><h2>Quanto ganhei · líquido estimado se resgatar hoje</h2><div class="xl">${R(t.liquido)}</div><p>${delta(t.liquido - t.aplicado)} sobre ${R(t.aplicado)} aplicados</p>
+<article class="card"><h2>Quanto ganhei · líquido estimado se resgatar hoje</h2><div class="xl${R(t.liquido).length > 15 ? ' longo' : ''}">${R(t.liquido)}</div><p>${delta(t.liquido - t.aplicado)} sobre ${R(t.aplicado)} aplicados</p>
 <div class="comp"><div><small>Bruto</small><b>${R(t.bruto)}</b></div><div><small>Imposto</small><b>${R(t.imposto)}</b></div><div><small>Custódia</small><b>${R(t.custodia)}</b></div><div><small>No vencimento (estimativa)</small><b>${R(t.noVencimento)}</b></div></div></article>
 <article class="card troca"><h2>Devo trocar algum?</h2>${cartaoTroca()}</article>
 <article class="card vence"><h2>O que vence logo</h2>${venceLogo()}</article>
@@ -462,6 +470,7 @@ ${resultados}
     return `${cabecalho('Importar')}
 <article class="card"><h2>Importar extrato</h2><p>Envie o extrato ao Claude junto com o pedido pronto (botão abaixo) e abra aqui o arquivo que ele gerar. Antes de enviar, cubra CPF, número de conta e nome. Nada é gravado antes da sua conferência.</p>
 <div class="botoes"><button class="acao" id="copiar-pedido">Copiar pedido</button><label>Arquivo de importação<input type="file" id="importar-arquivo" accept="application/json,.json"></label></div>
+<p id="recado-importar" class="atencao" role="alert"></p>
 <p id="recado-pedido" role="status"></p></article>
 ${pendente ? conferencia() : ''}
 <article class="card"><h2>Cópia de segurança</h2><p>Seus dados ficam só neste aparelho. A cópia é um arquivo com os seus títulos: guarde em local privado e nunca no GitHub.</p>
@@ -614,6 +623,7 @@ ${aviso('Este navegador não deixa o painel ler os dados guardados neste aparelh
 <article class="card"><p>Saia da navegação privada ou libere os dados de sites nos ajustes do navegador e abra o painel de novo.</p></article>`;
 
 function mostrar() {
+  if (!indices) return; // trocou de tela antes de os dados chegarem: a chegada deles desenha
   const nome = TELAS[location.hash.slice(1)] ? location.hash.slice(1) : 'resumo';
   recalcular();
   tela.innerHTML = bloqueado ? telaBloqueada() : ilegivel ? telaIlegivel() : TELAS[nome]() + GLOSSARIO() + regras();
@@ -672,8 +682,21 @@ addEventListener('resize', () => { if (innerWidth !== largura) { largura = inner
 document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.plot')) fecharBalao(); });
 
 async function buscarDados() {
-  const abrirJson = async (arquivo) => (await fetch(arquivo)).json();
+  // Arquivo ausente, cortado ou sem os campos conta como "não veio".
+  const completo = (d) => c.dataValida(d?.data) && (typeof d.titulos === 'object' && d.titulos !== null
+    || [d.cdi, d.selic, d.ipca].every(Number.isFinite) && c.dataValida(d.ipcaData));
+  const abrirJson = async (arquivo) => {
+    try {
+      const resposta = await fetch(arquivo);
+      const lido = resposta.ok ? await resposta.json() : null;
+      return completo(lido) ? lido : undefined;
+    } catch {
+      return undefined;
+    }
+  };
   const [dos, precos] = await Promise.all([abrirJson('dados/indices.json'), abrirJson('dados/precos.json')]);
+  // Sem as taxas não há conta; sem os preços, o painel abre assim mesmo.
+  if (!dos) throw new Error('as taxas (CDI, Selic e IPCA) não puderam ser lidas');
   return { ...dos, precos };
 }
 
@@ -686,6 +709,7 @@ addEventListener('storage', () => { if (indices && !digitando()) mostrar(); });
 async function atualizar() {
   if (document.hidden || !indices) return;
   const novos = await buscarDados().catch(() => null);
+  if (novos) novos.precos ??= indices.precos; // falhou só agora: fica com os que já tinha
   const mudou = novos && assinar(novos) !== assinatura;
   // Não redesenha enquanto você digita ou escolhe um arquivo.
   if ((!mudou && hojeLocal() === hoje) || digitando()) return;
