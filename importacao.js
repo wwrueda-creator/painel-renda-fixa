@@ -120,7 +120,8 @@ export const igualGuardado = (titulos, novo) => (novo.resgatado ? undefined
   : titulos.find((t) => !t.resgatado && ((mesmo(t, novo) && t.aplicado === novo.aplicado) || candidato(t, novo))));
 
 // Data mais recente que o título (ou a linha) traz do extrato.
-const dataDe = (t) => [t.extratoData, t.dataExtrato].filter(dataValida).sort().at(-1);
+// Data no futuro é erro de digitação e não conta.
+const dataDe = (t, hoje) => [t.extratoData, t.dataExtrato].filter((d) => dataValida(d) && d <= hoje).sort().at(-1);
 
 // Linha de extrato antigo que a pessoa já disse ser este título: fica lembrada, sem mudar valor nenhum.
 const assinar = (l) => JSON.stringify(['codigo', 'nome', 'instituicao', 'tipo', 'aplicado', 'inicio', 'vencimento', 'indexador', 'taxa', 'adicional'].map((c) => l[c]));
@@ -145,7 +146,7 @@ function aConfirmar(antes, depois, resgatado) {
 }
 
 // Cada título guardado só pode corresponder a uma linha do extrato.
-export function mesclar(guardados, linhas) {
+export function mesclar(guardados, linhas, hoje = new Date().toISOString().slice(0, 10)) {
   const prontas = linhas.map((linha, i) => {
     const motivo = deFora(linha) ? 'o painel não calcula Tesouro com juros semestrais, Renda+ nem Educa+' : naoSuportado(linha);
     if (motivo) throw new Error(`${linha.nome}: ${motivo}.`);
@@ -187,7 +188,7 @@ export function mesclar(guardados, linhas) {
   for (const { limpa, posicao, alvo, escolha, candidatos } of prontas) {
     let k = alvo;
     const antes = guardados[alvo];
-    const antigo = Boolean(antes && dataDe(limpa) && dataDe(antes) && dataDe(limpa) < dataDe(antes));
+    const antigo = Boolean(antes && dataDe(limpa, hoje) && dataDe(antes, hoje) && dataDe(limpa, hoje) < dataDe(antes, hoje));
     if (antigo) {
       // Extrato mais velho que o gravado: ficam os valores que estão.
       if (escolha === antes.id) titulos[k] = { ...antes, jaVisto: [...new Set([...(antes.jaVisto ?? []), assinar(limpa)])] };

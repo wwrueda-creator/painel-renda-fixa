@@ -235,3 +235,9 @@ test('66: extrato antigo respondido "é o mesmo" não pergunta de novo nem muda 
   assert.equal(depois.detalhes[0].aResponder, false);
   assert.deepEqual(depois.titulos, r.titulos);
 });
+
+test('66: data de extrato no futuro (digitada errada) não trava as próximas atualizações', () => {
+  const errado = mesclar([], uma({ codigo: 'F-1', valorExtrato: 11000 }, '2062-12-31')).titulos;
+  const r = mesclar(errado, uma({ codigo: 'F-1', valorExtrato: 11500 }, '2026-12-31'), '2026-12-31');
+  assert.equal(r.titulos[0].valorExtrato, 11500);
+});
