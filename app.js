@@ -75,6 +75,8 @@ function avisosDosTitulos() {
     .map((l) => aviso(`${esc(l.nome)}: a aplicação ainda não aconteceu (data ${D(l.inicio)}). Ele está somado nos totais pelo valor aplicado. Confira a data.`));
   return [...futuras, ...velhos, ...problemas, ...longe].join('');
 }
+// O botão nativo vem no idioma do aparelho ("Choose File"): fica escondido atrás de um em português.
+const campoArquivo = (id, rotulo) => `<label class="arquivo">${rotulo}<span>Escolher arquivo</span><input type="file" id="${id}" accept="application/json,.json"></label>`;
 const cabecalho = (nome) => `<header><h1>${nome}</h1><p>Posição em ${D(hoje)}${ficticia ? ' · carteira fictícia' : ''}</p></header>
 ${dataDosDados()}${separados.length ? aviso(`${separados.length} título(s) guardado(s) com problema ficaram fora das contas. Nada foi apagado. <a href="#carteira">Corrigir ou apagar na Carteira</a>.`) : ''}`;
 
@@ -469,12 +471,12 @@ ${resultados}
   importar() {
     return `${cabecalho('Importar')}
 <article class="card"><h2>Importar extrato</h2><p>Envie o extrato ao Claude junto com o pedido pronto (botão abaixo) e abra aqui o arquivo que ele gerar. Antes de enviar, cubra CPF, número de conta e nome. Nada é gravado antes da sua conferência.</p>
-<div class="botoes"><button class="acao" id="copiar-pedido">Copiar pedido</button><label>Arquivo de importação<input type="file" id="importar-arquivo" accept="application/json,.json"></label></div>
+<div class="botoes"><button class="acao" id="copiar-pedido">Copiar pedido</button>${campoArquivo('importar-arquivo', 'Arquivo de importação')}</div>
 <p id="recado-importar" class="atencao" role="alert"></p>
 <p id="recado-pedido" role="status"></p></article>
 ${pendente ? conferencia() : ''}
 <article class="card"><h2>Cópia de segurança</h2><p>Seus dados ficam só neste aparelho. A cópia é um arquivo com os seus títulos: guarde em local privado e nunca no GitHub.</p>
-<div class="botoes">${ficticia ? '<p class="leg">Ainda não há dados seus para copiar (a carteira fictícia não é copiada).</p>' : '<button class="acao" id="salvar">Salvar cópia</button>'}<label>Restaurar cópia<input type="file" id="restaurar" accept="application/json,.json"></label>
+<div class="botoes">${ficticia ? '<p class="leg">Ainda não há dados seus para copiar (a carteira fictícia não é copiada).</p>' : '<button class="acao" id="salvar">Salvar cópia</button>'}${campoArquivo('restaurar', 'Restaurar cópia')}
 ${ficticia ? '' : '<button class="acao" id="apagar">Apagar meus dados deste aparelho</button>'}</div><p id="recado" role="status"></p></article>`;
   },
 };
@@ -483,7 +485,7 @@ ${ficticia ? '' : '<button class="acao" id="apagar">Apagar meus dados deste apar
 const telaIlegivel = () => `<header><h1>Seus dados não puderam ser lidos</h1></header>
 ${aviso(`Há dados guardados neste aparelho, mas eles estão com problema. Nada foi apagado. ${esc(ilegivel.erro)}`)}
 <article class="card"><p>Primeiro salve o que está guardado. Depois restaure uma cópia boa ou apague para começar de novo.</p>
-<div class="botoes"><button class="acao" id="salvar-ilegivel">Salvar o que está guardado</button><label>Restaurar cópia<input type="file" id="restaurar" accept="application/json,.json"></label><button class="acao" id="apagar">Apagar e começar de novo</button></div><p id="recado" role="status"></p></article>`;
+<div class="botoes"><button class="acao" id="salvar-ilegivel">Salvar o que está guardado</button>${campoArquivo('restaurar', 'Restaurar cópia')}<button class="acao" id="apagar">Apagar e começar de novo</button></div><p id="recado" role="status"></p></article>`;
 
 const GLOSSARIO = () => `<details><summary>O que significam CDI, IPCA, Selic, FGC e custódia</summary><ul>
 <li><b>CDI:</b> taxa de juros usada entre os bancos; muitos CDB, LCI e LCA rendem uma porcentagem dela.</li>

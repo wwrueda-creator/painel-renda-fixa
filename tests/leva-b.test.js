@@ -241,3 +241,11 @@ test('58: a publicação roda por workflow, na main e depois dos dados, só se a
   assert.equal(y.match(/id-token: write/g).length, 1);
   assert.doesNotMatch(y, /contents: write|continue-on-error/);
 });
+
+test('botão de arquivo em português: o campo do aparelho ("Choose File") fica escondido', () => {
+  const app = readFileSync(join(raiz, 'app.js'), 'utf8');
+  const css = readFileSync(join(raiz, 'estilo.css'), 'utf8');
+  assert.equal(app.match(/type="file"/g).length, 1); // um só molde para os dois campos
+  assert.match(app, /Escolher arquivo/);
+  assert.match(css, /\.arquivo input\{[^}]*opacity:0/);
+});
