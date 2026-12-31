@@ -1,6 +1,7 @@
 // Todos os arquivos aqui são FALSOS.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { motivo } from '../scripts/bloqueio.mjs';
 
 const b = (texto) => Buffer.from(texto);
@@ -27,5 +28,5 @@ test('libera os arquivos do painel', () => {
     '.claude/settings.json', 'manifest.webmanifest']) {
     assert.equal(motivo(nome, b('{}')), null, nome);
   }
-  assert.equal(motivo('icones/icone-180.png', Buffer.from([0x89, 0x50, 0x4e, 0x47])), null);
+  assert.equal(motivo('icones/icone-180.png', readFileSync(new URL('../icones/icone-180.png', import.meta.url))), null);
 });

@@ -5,7 +5,16 @@ export const TIPOS = ['CDB', 'LCI', 'LCA', 'Tesouro Selic', 'Tesouro IPCA+', 'Te
 export const INDEXADORES = ['pre', 'cdi', 'selic', 'ipca'];
 const OBRIGATORIOS = ['nome', 'tipo', 'instituicao', 'aplicado', 'inicio', 'vencimento', 'indexador', 'taxa', 'liquidez'];
 
-const texto = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : undefined);
+// Corta em 80 sem partir um emoji ao meio.
+function cortar(v, limite = 80) {
+  let saida = '';
+  for (const { segment } of new Intl.Segmenter('pt-BR').segment(v)) {
+    if (saida.length + segment.length > limite) break;
+    saida += segment;
+  }
+  return saida || v.slice(0, limite);
+}
+const texto = (v) => (typeof v === 'string' && v.trim() ? cortar(v.trim()) : undefined);
 const numero = (v) => (Number.isFinite(v) && v > 0 ? v : undefined);
 const data = (v) => (dataValida(v) ? v : undefined);
 // A taxa extra (ex.: Selic + 0,05%) só existe para CDI e Selic; pode ser negativa.
@@ -45,12 +54,15 @@ export function lerImportacao(arquivo) {
     quantidade: numero(t?.quantidade),
     valorExtrato: numero(t?.valorExtrato),
     dataExtrato: numero(t?.valorExtrato) ? (data(t?.dataExtrato) ?? extrato.data) : undefined,
+    extratoData: extrato.data, // para um extrato antigo não passar por cima de um novo
   }));
   return { extrato, linhas, recusados };
 }
 
 // O nome nem sempre diz: nestes tipos a pessoa responde na conferência.
 export const perguntaJuros = (linha) => ['Tesouro IPCA+', 'Tesouro Prefixado'].includes(linha.tipo);
+// A resposta só vale enquanto a pergunta se aplica: trocou o tipo, ela deixa de contar.
+export const deFora = (linha) => perguntaJuros(linha) && linha.juros === true;
 
 export const faltando = (linha) => [...OBRIGATORIOS.filter((campo) => linha[campo] === undefined),
   ...(perguntaJuros(linha) && linha.juros === undefined ? ['juros'] : []),
@@ -93,6 +105,28 @@ const perto = (a, b) => Math.abs(diasCorridos(a, b)) <= DIAS_PROXIMOS;
 const parecido = (t, l) => (comCodigo(t, l) && normal(t.codigo) === normal(l.codigo))
   || (bancoCurto(t) === bancoCurto(l) && t.aplicado === l.aplicado && perto(t.inicio, l.inicio) && perto(t.vencimento, l.vencimento));
 
+// Talvez o mesmo título guardado (a pessoa responde): só o valor mudou (resgate parcial),
+// o mesmo código com outra data, ou mesmo tipo e valor com banco abreviado ou datas próximas.
+const IGUAIS_NO_PARCIAL = ['tipo', 'indexador', 'taxa', 'adicional', 'inicio', 'vencimento'];
+const outroCodigo = (a, b) => comCodigo(a, b) && normal(a.codigo) !== normal(b.codigo);
+// Tipos diferentes nunca são o mesmo título aqui (o mesmo código e data já é tratado em "mesmo").
+const candidato = (t, l) => !t.resgatado && !outroCodigo(t, l) && t.tipo === l.tipo && bancoCurto(t) === bancoCurto(l) && (
+  Boolean(comCodigo(t, l))
+  || IGUAIS_NO_PARCIAL.every((c) => t[c] === l[c])
+  || (t.aplicado === l.aplicado && perto(t.inicio, l.inicio) && perto(t.vencimento, l.vencimento)));
+
+// Há nas contas um título que pode ser o mesmo que este?
+export const igualGuardado = (titulos, novo) => (novo.resgatado ? undefined
+  : titulos.find((t) => !t.resgatado && ((mesmo(t, novo) && t.aplicado === novo.aplicado) || candidato(t, novo))));
+
+// Data mais recente que o título (ou a linha) traz do extrato.
+// Data no futuro é erro de digitação e não conta.
+const dataDe = (t, hoje) => [t.extratoData, t.dataExtrato].filter((d) => dataValida(d) && d <= hoje).sort().at(-1);
+
+// Linha de extrato antigo que a pessoa já disse ser este título: fica lembrada, sem mudar valor nenhum.
+const assinar = (l) => JSON.stringify(['codigo', 'nome', 'instituicao', 'tipo', 'aplicado', 'inicio', 'vencimento', 'indexador', 'taxa', 'adicional'].map((c) => l[c]));
+const jaRespondido = (t, l) => Boolean(t.jaVisto?.includes(assinar(l)));
+
 const dinheiro = (v) => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const porcento = (v) => (v === undefined ? 'sem taxa extra' : `${String(+(v * 100).toFixed(4)).replace('.', ',')}%`);
 
@@ -104,22 +138,29 @@ function aConfirmar(antes, depois, resgatado) {
   return [
     ...(antes.aplicado !== depois.aplicado ? [`o valor aplicado muda de ${dinheiro(antes.aplicado)} para ${dinheiro(depois.aplicado)}. Confira se é o mesmo título.`] : []),
     ...(antes.adicional !== depois.adicional ? [`a taxa extra muda: ${porcento(antes.adicional)} → ${porcento(depois.adicional)}. Confira se é o mesmo título.`] : []),
+    ...[['tipo', 'o tipo muda'], ['indexador', 'o rendimento muda'], ['taxa', 'a taxa muda'], ['vencimento', 'o vencimento muda']]
+      .filter(([c]) => antes[c] !== depois[c]).map(([, frase]) => `${frase}. Confira se é o mesmo título.`),
+    ...(antes.aplicado !== depois.aplicado && [['quantidade', 'a quantidade'], ['valorExtrato', 'o valor do extrato']].some(([c]) => antes[c] !== undefined && depois[c] === undefined)
+      ? [`o arquivo não traz ${[['quantidade', 'a quantidade'], ['valorExtrato', 'o valor do extrato']].filter(([c]) => antes[c] !== undefined && depois[c] === undefined).map(([, n]) => n).join(' nem ')}: o que estava guardado sai.`] : []),
   ];
 }
 
 // Cada título guardado só pode corresponder a uma linha do extrato.
-export function mesclar(guardados, linhas) {
+export function mesclar(guardados, linhas, hoje = new Date().toISOString().slice(0, 10)) {
   const prontas = linhas.map((linha, i) => {
-    const motivo = linha.juros ? 'o painel não calcula Tesouro com juros semestrais, Renda+ nem Educa+' : naoSuportado(linha);
+    const motivo = deFora(linha) ? 'o painel não calcula Tesouro com juros semestrais, Renda+ nem Educa+' : naoSuportado(linha);
     if (motivo) throw new Error(`${linha.nome}: ${motivo}.`);
-    const limpa = Object.fromEntries(Object.entries(linha).filter(([k, v]) => v !== undefined && k !== 'juros' && k !== 'posicao'));
+    const limpa = Object.fromEntries(Object.entries(linha).filter(([k, v]) => v !== undefined && !['juros', 'posicao', 'mesmoTitulo'].includes(k)));
     if (!['cdi', 'selic'].includes(limpa.indexador)) delete limpa.adicional;
-    return { limpa, posicao: linha.posicao ?? i + 1, alvo: -1 };
+    return { limpa, posicao: linha.posicao ?? i + 1, escolha: linha.mesmoTitulo, alvo: -1, candidatos: [] };
   });
   // Primeiro os de mesmo valor (duas compras no mesmo dia não trocam de lugar); sempre os abertos antes.
   const usados = new Set();
   const mesmoValor = (t, l) => mesmo(t, l) && t.aplicado === l.aplicado;
-  for (const serve of [mesmoValor, mesmo, quaseMesmo]) {
+  // Antes de todos, o idêntico: títulos com o mesmo código e data não podem trocar de lugar.
+  const identico = (t, l) => mesmoValor(t, l) && normal(t.codigo) === normal(l.codigo) && ['nome', 'tipo', 'indexador', 'taxa', 'adicional', 'vencimento'].every((c) => t[c] === l[c]);
+  const igualEmTudo = (t, l) => identico(t, l) && ['valorExtrato', 'quantidade'].every((c) => t[c] === l[c]);
+  for (const serve of [igualEmTudo, jaRespondido, identico, mesmoValor, mesmo, quaseMesmo]) {
     for (const resgatado of [false, true]) {
       for (const p of prontas) {
         if (p.alvo >= 0) continue;
@@ -128,16 +169,38 @@ export function mesclar(guardados, linhas) {
       }
     }
   }
+  // O que sobrou e pode ser o mesmo título: primeiro as respostas já dadas, depois o que falta perguntar.
+  for (const p of prontas.filter((o) => o.alvo < 0)) {
+    p.alvo = guardados.findIndex((t, i) => !usados.has(i) && t.id === p.escolha && candidato(t, p.limpa));
+    if (p.alvo >= 0) {
+      usados.add(p.alvo);
+      p.candidatos = [guardados[p.alvo]];
+    }
+  }
+  for (const p of prontas) {
+    const sobra = guardados.filter((t, i) => !usados.has(i) && candidato(t, p.limpa));
+    if (p.candidatos.length) p.candidatos.push(...sobra); // respondida: dá para trocar a resposta
+    else if (p.alvo < 0) p.candidatos = sobra;
+  }
   const titulos = [...guardados];
   const detalhes = [];
   let proximo = titulos.length;
-  for (const { limpa, posicao, alvo } of prontas) {
+  for (const { limpa, posicao, alvo, escolha, candidatos } of prontas) {
     let k = alvo;
     const antes = guardados[alvo];
-    if (antes) {
+    const antigo = Boolean(antes && dataDe(limpa, hoje) && dataDe(antes, hoje) && dataDe(limpa, hoje) < dataDe(antes, hoje));
+    if (antigo) {
+      // Extrato mais velho que o gravado: ficam os valores que estão.
+      if (escolha === antes.id) titulos[k] = { ...antes, jaVisto: [...new Set([...(antes.jaVisto ?? []), assinar(limpa)])] };
+    } else if (antes) {
       titulos[k] = { ...antes, ...limpa, id: antes.id };
       // A linha nova não traz a taxa extra: a antiga não vale mais.
       if (limpa.adicional === undefined) delete titulos[k].adicional;
+      // Mudou o aplicado (resgate parcial): quantidade e valor antigos não valem mais.
+      if (antes.aplicado !== limpa.aplicado) {
+        if (limpa.quantidade === undefined) delete titulos[k].quantidade;
+        if (limpa.valorExtrato === undefined) { delete titulos[k].valorExtrato; delete titulos[k].dataExtrato; }
+      }
     } else {
       let id;
       do { proximo += 1; id = `t${proximo}`; } while (titulos.some((t) => t.id === id));
@@ -147,8 +210,13 @@ export function mesclar(guardados, linhas) {
     const resgatado = antes ? undefined : guardados.find((t, i) => t.resgatado && !usados.has(i) && parecido(t, limpa));
     const codigoRepetido = !antes && guardados.some((t) => comCodigo(t, limpa) && normal(t.codigo) === normal(limpa.codigo)
       && mesmoBanco(t, limpa) && t.inicio !== limpa.inicio);
+    const aResponder = !antes && candidatos.length > 0 && escolha !== 'novo';
+    const difere = antigo && Object.keys(limpa).some((c) => !['extratoData', 'dataExtrato'].includes(c) && limpa[c] !== antes[c]);
+    let confirmar = antigo ? (difere ? [`este extrato é mais antigo que o já gravado de "${antes.nome}": nada deste título muda.`] : [])
+      : aConfirmar(antes, titulos[k], resgatado);
+    if (aResponder) confirmar = [...confirmar, `parece com "${candidatos[0].nome}" (${candidatos[0].instituicao}, ${dinheiro(candidatos[0].aplicado)}), que já está guardado. Responda se é o mesmo título.`];
     detalhes.push({ acao: antes ? 'atualiza' : 'novo', ...(antes && { antes }), depois: titulos[k], codigoRepetido,
-      confirmar: aConfirmar(antes, titulos[k], resgatado) });
+      confirmar, antigo, candidatos, aResponder });
   }
   const quantos = (acao) => detalhes.filter((d) => d.acao === acao).length;
   return { titulos: titulos.length ? validarTitulos(titulos) : titulos, novos: quantos('novo'), atualizados: quantos('atualiza'), detalhes };
