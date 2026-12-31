@@ -6,10 +6,13 @@ Antes de anexar, apague ou cubra CPF, número de conta e nome. O que você anexa
 
 ```text
 Leia os extratos anexados e gere, para cada um, um arquivo de importação do painel (JSON),
-seguindo o formato de PEDIDO-IMPORTACAO.md. Regras:
-- Grave os arquivos FORA do repositório e me envie. Nunca faça commit de extrato nem de dado meu.
+seguindo o formato abaixo. Regras:
+- Me envie cada arquivo para baixar. Não publique nem guarde em repositório meu extrato ou dado.
 - Só escreva o que está legível no extrato. Campo que não deu para ler, ou que não aparece,
   fica null. Nunca deduza nem complete.
+- O painel não calcula Tesouro com juros semestrais, Renda+ e Educa+: não os converta em
+  outro tipo nem os coloque no arquivo. Apenas me diga quais ficaram de fora.
+- Escreva o nome completo do título, como está no extrato.
 - Não inclua CPF, número de conta nem nome de pessoa.
 - No fim, liste os campos que ficaram vazios.
 ```
@@ -33,6 +36,8 @@ seguindo o formato de PEDIDO-IMPORTACAO.md. Regras:
       "indexador": "cdi",
       "taxa": 1.00,
       "liquidez": true,
+      "adicional": null,
+      "emissao": null,
       "valorExtrato": 1100.00,
       "quantidade": 0.55
     }
@@ -43,6 +48,9 @@ seguindo o formato de PEDIDO-IMPORTACAO.md. Regras:
 - `tipo`: CDB, LCI, LCA, Tesouro Selic, Tesouro IPCA+ ou Tesouro Prefixado.
 - `indexador`: `pre`, `cdi`, `selic` ou `ipca`.
 - `taxa`: em decimal. 100% do CDI = `1.00`; 92% = `0.92`; 12% ao ano = `0.12`; IPCA + 7% = `0.07`.
+- `adicional`: só quando o extrato mostra índice mais taxa (ex.: "Selic + 0,05%": `indexador` `selic`, `taxa` `1.00`, `adicional` `0.0005`). Senão, `null`.
+- `emissao`: data de emissão da LCI ou LCA, se aparecer (ela decide o imposto). Senão, `null`.
+- `extrato.data`: a data do extrato. O `valorExtrato` só vale junto com ela; se não houver, o painel vai pedir.
 - `liquidez`: `true` se permite resgate antes do vencimento.
 - `totalAplicado`: o total escrito no extrato (serve para conferir a soma). Se não houver, `null`.
 - `quantidade`: só para o Tesouro, a quantidade de títulos (permite usar o preço oficial do dia). Se não aparecer, `null`.

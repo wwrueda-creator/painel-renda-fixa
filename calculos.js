@@ -8,6 +8,12 @@ const emAno = (du) => du / REGRAS.calendario.diasUteisNoAno;
 
 export const diasCorridos = (inicio, fim) => Math.round((tempo(fim) - tempo(inicio)) / UM_DIA);
 
+// Faixa de datas aceita pelo painel (evita ano digitado errado).
+export const DATA_MINIMA = '2000-01-01';
+export const DATA_MAXIMA = '2100-12-31';
+export const dataValida = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= DATA_MINIMA && d <= DATA_MAXIMA
+  && !Number.isNaN(tempo(d)) && new Date(tempo(d)).toISOString().startsWith(d);
+
 function pascoa(ano) {
   const a = ano % 19, b = Math.floor(ano / 100), c = ano % 100;
   const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
@@ -17,20 +23,50 @@ function pascoa(ano) {
   return Date.UTC(ano, Math.floor(n / 31) - 1, (n % 31) + 1);
 }
 
-function diaUtil(t) {
+function diaUtil(t, pascoaDoAno) {
   const d = new Date(t);
   if (d.getUTCDay() === 0 || d.getUTCDay() === 6) return false;
-  if (REGRAS.calendario.feriadosFixos.includes(d.toISOString().slice(5, 10))) return false;
+  const mesDia = d.toISOString().slice(5, 10);
+  const { feriadosFixos, feriadosDesde } = REGRAS.calendario;
+  if (feriadosFixos.includes(mesDia) && d.getUTCFullYear() >= (feriadosDesde.anos[mesDia] ?? 0)) return false;
   // Carnaval (2 dias), Sexta-feira Santa e Corpus Christi, contados a partir da Páscoa.
-  const p = pascoa(d.getUTCFullYear());
-  return ![-48, -47, -2, 60].some((n) => p + n * UM_DIA === t);
+  return ![-48, -47, -2, 60].some((n) => pascoaDoAno + n * UM_DIA === t);
+}
+
+// Calendário montado uma vez só: todas as datas úteis e quantas vêm antes de cada dia.
+let calendario;
+function montarCalendario() {
+  if (calendario) return calendario;
+  const primeiro = tempo(DATA_MINIMA), ultimo = tempo(DATA_MAXIMA) + 400 * UM_DIA;
+  const uteis = [], antes = [], pascoas = {};
+  for (let t = primeiro; t <= ultimo; t += UM_DIA) {
+    antes.push(uteis.length);
+    const ano = new Date(t).getUTCFullYear();
+    pascoas[ano] ??= pascoa(ano);
+    if (diaUtil(t, pascoas[ano])) uteis.push(new Date(t).toISOString().slice(0, 10));
+  }
+  calendario = { primeiro, uteis, antes };
+  return calendario;
+}
+function posicaoNoCalendario(data) {
+  const { primeiro, antes } = montarCalendario();
+  return antes[Math.min(Math.max(Math.round((tempo(data) - primeiro) / UM_DIA), 0), antes.length - 1)];
 }
 
 // Conta o dia inicial e não conta o final.
-export function diasUteis(inicio, fim) {
-  let total = 0;
-  for (let t = tempo(inicio); t < tempo(fim); t += UM_DIA) if (diaUtil(t)) total += 1;
-  return total;
+export const diasUteis = (inicio, fim) => Math.max(posicaoNoCalendario(fim) - posicaoNoCalendario(inicio), 0);
+
+export function proximoDiaUtil(data, quantos = 1) {
+  const { uteis } = montarCalendario();
+  const amanha = new Date(tempo(data) + UM_DIA).toISOString().slice(0, 10);
+  return uteis[posicaoNoCalendario(amanha) + quantos - 1];
+}
+
+// Mesmo dia, tantos meses depois (no fim do mês, o último dia que existir).
+export function somarMeses(data, meses) {
+  const [ano, mes, dia] = data.split('-').map(Number);
+  const ultimo = new Date(Date.UTC(ano, mes - 1 + meses + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(ano, mes - 1 + meses, Math.min(dia, ultimo))).toISOString().slice(0, 10);
 }
 
 export const aliquotaIR = (dias) => REGRAS.ir.faixas.find((f) => dias <= f.ateDias).aliquota;
@@ -66,19 +102,49 @@ export function custodiaAnual({ tesouroSelic = 0, outros = 0 }) {
   return (Math.max(tesouroSelic - isencaoSelic, 0) + outros) * aoAno;
 }
 
+// "Banco Beta", "BANCO BETA" e "Banco Béta S.A." são o mesmo banco.
+export function chaveBanco(nome) {
+  const simples = String(nome ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const semSA = simples.replace(/[\s,-]+s\s*[./]?\s*a\.?$/, '');
+  return (semSA && semSA !== 'banco' ? semSA : simples).replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
 export function fgc(titulos) {
   const { porInstituicao: limite, tetoGlobal, cobertos } = REGRAS.fgc;
-  const porInstituicao = {};
+  const bancos = new Map();
   for (const t of titulos) {
     if (!cobertos.includes(t.tipo)) continue;
-    porInstituicao[t.instituicao] = (porInstituicao[t.instituicao] ?? 0) + t.valor;
+    const chave = chaveBanco(t.instituicao);
+    const banco = bancos.get(chave) ?? { nome: t.instituicao, valor: 0 };
+    banco.valor += t.valor;
+    bancos.set(chave, banco);
   }
+  const porInstituicao = Object.fromEntries([...bancos.values()].map((b) => [b.nome, b.valor]));
   const valores = Object.values(porInstituicao);
   return {
     porInstituicao,
     acimaDoLimite: Object.keys(porInstituicao).filter((i) => porInstituicao[i] > limite),
     acimaDoTetoGlobal: valores.reduce((soma, v) => soma + Math.min(v, limite), 0) > tetoGlobal,
   };
+}
+
+// Bancos que hoje estão dentro do limite, mas passam dele em algum vencimento (projeção).
+function fgcNoVencimento(titulos, indices, jaAcima) {
+  const { porInstituicao: limite, cobertos } = REGRAS.fgc;
+  const bancos = new Map();
+  for (const t of titulos.filter((o) => cobertos.includes(o.tipo))) {
+    const chave = chaveBanco(t.instituicao);
+    bancos.set(chave, [...(bancos.get(chave) ?? []), t]);
+  }
+  const acima = new Set(jaAcima.map(chaveBanco));
+  return [...bancos].filter(([chave]) => !acima.has(chave)).flatMap(([, lista]) => {
+    // Em cada data de vencimento, soma só o que ainda está aplicado naquele dia.
+    const maior = lista.map(({ vencimento: data }) => ({
+      data,
+      valor: lista.reduce((s, t) => s + (t.inicio <= data && t.vencimento >= data ? brutoEm(t, data, indices) : 0), 0),
+    })).reduce((a, b) => (b.valor > a.valor ? b : a));
+    return maior.valor > limite ? [{ instituicao: lista[0].instituicao, ...maior }] : [];
+  });
 }
 
 export function situacaoVencimento(vencimento, hoje) {
@@ -90,12 +156,13 @@ export function situacaoVencimento(vencimento, hoje) {
 }
 
 // Compara na mesma data: ficar até o vencimento ou resgatar hoje e reaplicar.
-export function manterOuTrocar({ hoje, vencimento, liquidoNoVencimento, liquidoHoje, oferta }) {
+export function manterOuTrocar({ hoje, dataCompra = hoje, vencimento, liquidoNoVencimento, liquidoHoje, oferta }) {
   const novo = resultado({
     tipo: oferta.tipo,
     aplicado: liquidoHoje,
     bruto: oferta.brutoAte(liquidoHoje),
-    inicio: hoje,
+    inicio: dataCompra,
+    emissao: oferta.emissao ?? dataCompra,
     data: vencimento,
   });
   return {
@@ -107,14 +174,20 @@ export function manterOuTrocar({ hoje, vencimento, liquidoNoVencimento, liquidoH
 
 // ---------- Contas da carteira ----------
 
-// Datas úteis do período, contando a inicial e não a final.
-function datasUteis(inicio, fim) {
-  const datas = [];
-  for (let t = tempo(inicio); t < tempo(fim); t += UM_DIA) if (diaUtil(t)) datas.push(new Date(t).toISOString().slice(0, 10));
-  return datas;
-}
-
 const mesSeguinte = (mes) => new Date(Date.UTC(Number(mes.slice(0, 4)), Number(mes.slice(5)), 1)).toISOString().slice(0, 7);
+
+// Guarda o valor acumulado dia a dia, para não refazer a conta a cada ponto do gráfico.
+const memoria = new WeakMap();
+function acumulado(indices, chave, inicial, inicio, du, passo) {
+  if (!memoria.has(indices)) memoria.set(indices, new Map());
+  const guardado = memoria.get(indices);
+  if (!guardado.has(chave)) guardado.set(chave, [inicial]);
+  const valores = guardado.get(chave);
+  const { uteis } = montarCalendario();
+  const primeiro = posicaoNoCalendario(inicio);
+  while (valores.length <= du) valores.push(passo(valores.at(-1), uteis[primeiro + valores.length - 1]));
+  return valores[du];
+}
 
 // Com histórico, usa o que aconteceu em cada dia; sem ele, a taxa anual atual.
 export function brutoEm(t, data, indices) {
@@ -122,20 +195,30 @@ export function brutoEm(t, data, indices) {
   if (t.indexador === 'pre') return brutoPrefixado(t.aplicado, t.taxa, du);
   if (t.indexador === 'ipca') {
     if (!indices.ipcaMensal) return brutoIPCA(t.aplicado, indices.ipca, t.taxa, du);
-    const noMes = {};
-    const inflacao = datasUteis(t.inicio, data).reduce((fator, dia) => {
+    const inflacao = acumulado(indices, `ipca|${t.inicio}`, 1, t.inicio, du, (fator, dia) => {
       const mes = dia.slice(0, 7);
       const doMes = indices.ipcaMensal[mes];
       if (doMes === undefined) return fator * (1 + indices.ipca) ** emAno(1);
-      noMes[mes] ??= diasUteis(`${mes}-01`, `${mesSeguinte(mes)}-01`);
-      return fator * (1 + doMes) ** (1 / noMes[mes]);
-    }, 1);
+      return fator * (1 + doMes) ** (1 / diasUteis(`${mes}-01`, `${mesSeguinte(mes)}-01`));
+    });
     return t.aplicado * inflacao * (1 + t.taxa) ** emAno(du);
   }
+  // Taxa extra somada ao índice (ex.: Selic + 0,05% ao ano).
+  const extra = (1 + (t.adicional ?? 0)) ** emAno(du);
   const historico = indices[`${t.indexador}Diario`];
-  if (!historico) return brutoPosFixado(t.aplicado, indices[t.indexador], t.taxa, du);
+  if (!historico) return brutoPosFixado(t.aplicado, indices[t.indexador], t.taxa, du) * extra;
   const atual = (1 + indices[t.indexador]) ** emAno(1) - 1;
-  return datasUteis(t.inicio, data).reduce((valor, dia) => valor * (1 + (historico[dia] ?? atual) * t.taxa), t.aplicado);
+  return acumulado(indices, `${t.indexador}|${t.taxa}|${t.aplicado}|${t.inicio}`, t.aplicado, t.inicio, du,
+    (valor, dia) => valor * (1 + (historico[dia] ?? atual) * t.taxa)) * extra;
+}
+
+// Títulos cujas contas o painel não sabe fazer. Devolve o motivo, ou null.
+export function naoSuportado(t) {
+  const nome = String(t?.nome ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (!String(t?.tipo ?? '').startsWith('Tesouro') && !nome.includes('tesouro')) return null;
+  // Juros semestrais também abreviado: "Juros Sem.", "J. Semest.", "Cupom Sem.".
+  if (!/semes|\b(j|jur|juros|cupom|cupons)\.?\s*sem\b(?!\s+juros)|renda\s*(\+|mais)|educa\s*(\+|mais)/.test(nome)) return null;
+  return 'o painel não calcula Tesouro com juros semestrais, Renda+ nem Educa+';
 }
 
 // Mais de 3 dias úteis sem atualizar.
@@ -143,12 +226,17 @@ export const dadoVelho = (data, hoje) => diasUteis(data, hoje) > 3;
 
 // Valor de mercado do Tesouro hoje: preço oficial ou extrato, o que for mais recente (empate: extrato).
 function valorDeMercado(t, data, indices) {
-  const preco = indices.precos?.titulos?.[`${t.tipo}|${t.vencimento}`];
+  // Título não suportado nunca usa o preço de outro título.
+  const preco = naoSuportado(t) ? undefined : indices.precos?.titulos?.[`${t.tipo}|${t.vencimento}`];
   const doExtrato = t.valorExtrato && data >= t.dataExtrato ? { data: t.dataExtrato, valor: t.valorExtrato } : null;
   const oficial = preco && t.quantidade && indices.precos.data >= t.inicio && data >= indices.precos.data
     ? { data: indices.precos.data, valor: centavos(preco * t.quantidade) } : null;
-  if (oficial && (!doExtrato || oficial.data > doExtrato.data)) return { ...oficial, origem: 'preço oficial' };
-  return doExtrato ? { ...doExtrato, origem: 'extrato' } : null;
+  const usarOficial = oficial && (!doExtrato || oficial.data > doExtrato.data);
+  // Preço muito longe do extrato: o título guardado pode ser outro (ex.: paga juros semestrais).
+  const longe = usarOficial && ['Tesouro IPCA+', 'Tesouro Prefixado'].includes(t.tipo) && t.valorExtrato
+    && Math.abs(oficial.valor / t.valorExtrato - 1) > REGRAS.diferencaMaximaPreco;
+  if (usarOficial && !longe) return { ...oficial, origem: 'preço oficial' };
+  return doExtrato ? { ...doExtrato, origem: 'extrato', ...(longe && { precoRecusado: true }) } : null;
 }
 
 export const rendimentoAoAno = (aplicado, liquido, dias) =>
@@ -156,9 +244,11 @@ export const rendimentoAoAno = (aplicado, liquido, dias) =>
 
 const ehTesouro = (t) => t.tipo.startsWith('Tesouro');
 const menor = (a, b) => (a < b ? a : b);
+// Valor médio de quem cresce em ritmo constante de "a" até "b" (média logarítmica).
+const valorMedio = (a, b) => (Math.abs(b - a) < 0.01 ? a : (b - a) / Math.log(b / a));
 
 // Valor de cada título em uma data (sem crescer depois do vencimento).
-// A custódia do Tesouro é uma estimativa: 0,20% ao ano sobre o valor na data, proporcional aos dias.
+// A custódia do Tesouro é uma estimativa: 0,20% ao ano sobre o valor médio do período, proporcional aos dias.
 // Com "mercado", o Tesouro em aberto usa o preço oficial ou o do extrato.
 function posicoes(titulos, data, indices, mercado = false) {
   const fontes = titulos.map((t) => (mercado && ehTesouro(t) && data < t.vencimento ? valorDeMercado(t, data, indices) : null));
@@ -166,14 +256,15 @@ function posicoes(titulos, data, indices, mercado = false) {
     if (fontes[k]) return fontes[k].valor;
     return data > t.inicio ? brutoEm(t, menor(data, t.vencimento), indices) : t.aplicado;
   });
-  const selic = titulos.reduce((s, t, k) => s + (t.tipo === 'Tesouro Selic' ? brutos[k] : 0), 0);
+  const medios = titulos.map((t, k) => valorMedio(t.aplicado, brutos[k]));
+  const selic = titulos.reduce((s, t, k) => s + (t.tipo === 'Tesouro Selic' ? medios[k] : 0), 0);
   const parteCobradaSelic = selic > 0 ? Math.max(selic - REGRAS.custodiaTesouro.isencaoSelic, 0) / selic : 0;
   return titulos.map((t, k) => {
     const fim = menor(data, t.vencimento);
     const r = resultado({ tipo: t.tipo, aplicado: t.aplicado, bruto: brutos[k], inicio: t.inicio, data: fim, emissao: t.emissao });
     let custodia = 0;
     if (ehTesouro(t)) {
-      const base = t.tipo === 'Tesouro Selic' ? brutos[k] * parteCobradaSelic : brutos[k];
+      const base = t.tipo === 'Tesouro Selic' ? medios[k] * parteCobradaSelic : medios[k];
       const anual = base * REGRAS.custodiaTesouro.aoAno;
       custodia = centavos(anual * Math.max(diasCorridos(t.inicio, fim), 0) / 365);
     }
@@ -181,21 +272,40 @@ function posicoes(titulos, data, indices, mercado = false) {
   });
 }
 
+const encerrado = (t, hoje) => Boolean(t.resgatado) || t.vencimento < hoje;
+
 export function carteira(titulos, hoje, indices) {
   const ordenados = [...titulos].sort((a, b) => a.vencimento.localeCompare(b.vencimento));
-  const agora = posicoes(ordenados, hoje, indices, true);
-  const linhas = ordenados.map((t, k) => ({
+  const abertos = ordenados.filter((t) => !encerrado(t, hoje));
+  const agora = posicoes(abertos, hoje, indices, true);
+  const montar = (t, noDia, fim, ate) => ({
     ...t,
-    hoje: agora[k],
-    // No vencimento deste título; a isenção do Selic considera os outros na mesma data.
-    fim: posicoes(ordenados, t.vencimento, indices)[k],
-    ganho: centavos(agora[k].liquido - t.aplicado),
-    dias: Math.max(diasCorridos(t.inicio, menor(hoje, t.vencimento)), 0),
+    hoje: noDia,
+    fim,
+    ganho: centavos(noDia.liquido - t.aplicado),
+    dias: Math.max(diasCorridos(t.inicio, menor(ate, t.vencimento)), 0),
     venc: situacaoVencimento(t.vencimento, hoje),
-  }));
-  const soma = (f) => centavos(linhas.reduce((s, l) => s + f(l), 0));
+    encerrado: encerrado(t, hoje),
+    problema: naoSuportado(t),
+  });
+  const linhas = ordenados.map((t) => {
+    if (encerrado(t, hoje)) {
+      // Já saiu da carteira: a conta é só uma estimativa do que valia na saída.
+      const saida = t.resgatado ? menor(t.resgatado, hoje) : hoje;
+      const [p] = posicoes([t], saida, indices);
+      return montar(t, p, p, saida);
+    }
+    // No vencimento deste título; a isenção do Selic considera os que ainda estarão abertos.
+    const juntos = abertos.filter((o) => o === t || (o.vencimento >= t.vencimento && o.inicio < t.vencimento));
+    return montar(t, agora[abertos.indexOf(t)], posicoes(juntos, t.vencimento, indices)[juntos.indexOf(t)], hoje);
+  });
+  const abertas = linhas.filter((l) => !l.encerrado);
+  const soma = (f) => centavos(abertas.reduce((s, l) => s + f(l), 0));
+  const garantia = fgc(abertas.map((l) => ({ tipo: l.tipo, instituicao: l.instituicao, valor: l.hoje.bruto })));
   return {
     linhas,
+    abertas,
+    encerradas: linhas.filter((l) => l.encerrado),
     totais: {
       aplicado: soma((l) => l.aplicado),
       bruto: soma((l) => l.hoje.bruto),
@@ -204,8 +314,15 @@ export function carteira(titulos, hoje, indices) {
       liquido: soma((l) => l.hoje.liquido),
       noVencimento: soma((l) => l.fim.liquido),
     },
-    fgc: fgc(linhas.map((l) => ({ tipo: l.tipo, instituicao: l.instituicao, valor: l.hoje.bruto }))),
+    fgc: garantia,
+    fgcVencimento: fgcNoVencimento(abertos, indices, garantia.acimaDoLimite),
   };
+}
+
+// Resumo curto: o que vence nos próximos dias e, se nada vencer, o próximo da fila.
+export function proximos(abertas) {
+  const itens = abertas.filter((l) => l.venc.dias <= REGRAS.avisoVencimentoDias);
+  return { itens, proximo: abertas[0] ?? null };
 }
 
 // Pontos [data, rendimento líquido acumulado em %] no fim de cada mês, até hoje.
@@ -222,41 +339,70 @@ export function serie(t, hoje, indices) {
   return [[t.inicio, 0], ...datas.map((data) => [data, (posicoes([t], data, indices, data === fim)[0].liquido / t.aplicado - 1) * 100])];
 }
 
+// Limites para pegar taxa digitada errada (não são regra de imposto nem de taxa).
+export const LIMITES_TAXA = { cdi: [0.5, 2], selic: [0.5, 2], pre: [0.01, 0.4], ipca: [0, 0.2] };
+
+export function validarOferta(o) {
+  const falha = (texto) => { throw new Error(texto); };
+  if (typeof o?.instituicao !== 'string' || !o.instituicao.trim()) falha('Informe a instituição da oferta.');
+  if (!['CDB', 'LCI', 'LCA'].includes(o.tipo)) falha('Tipo de oferta inválido.');
+  if (!Object.hasOwn(LIMITES_TAXA, o.indexador)) falha('Rendimento da oferta inválido.');
+  const [min, max] = LIMITES_TAXA[o.indexador];
+  if (!(Number.isFinite(o.taxa) && o.taxa >= min && o.taxa <= max)) {
+    falha(`Taxa fora do esperado. Para este rendimento, use um número entre ${Math.round(min * 100)} e ${Math.round(max * 100)}.`);
+  }
+  if (!dataValida(o.vencimento)) falha('Vencimento da oferta inválido.');
+  if (o.digitadaEm !== undefined && !dataValida(o.digitadaEm)) falha('Data da oferta inválida.');
+  return o;
+}
+
 // "Devo trocar?": cada título que ainda não venceu contra a oferta digitada.
 export function compararOferta(linhas, oferta, hoje, indices) {
-  return linhas.filter((l) => l.vencimento > hoje).map((l) => {
-    const r = manterOuTrocar({
+  const abertas = linhas.filter((l) => !l.resgatado && l.vencimento >= hoje);
+  const dataCompra = proximoDiaUtil(hoje, REGRAS.lciLca.diasUteisAteACompra);
+  const isenta = ['LCI', 'LCA'].includes(oferta.tipo);
+  const aliquotaNova = isenta && dataCompra > REGRAS.lciLca.isentasSeEmitidasAte ? REGRAS.lciLca.aliquotaDepois : 0;
+  const minimo = { LCI: REGRAS.prazoMinimo.lciSemIndice, LCA: REGRAS.prazoMinimo.lcaSemIndice }[oferta.tipo];
+  return abertas.filter((l) => l.vencimento > hoje).map((l) => {
+    const comparavel = oferta.vencimento >= l.vencimento;
+    const r = comparavel ? manterOuTrocar({
       hoje,
+      dataCompra,
       vencimento: l.vencimento,
       liquidoNoVencimento: l.fim.liquido,
       liquidoHoje: l.hoje.liquido,
       oferta: {
         tipo: oferta.tipo,
-        brutoAte: (valor) => brutoEm({ ...oferta, aplicado: valor, inicio: hoje }, l.vencimento, indices),
+        emissao: dataCompra,
+        brutoAte: (valor) => brutoEm({ ...oferta, aplicado: valor, inicio: dataCompra }, l.vencimento, indices),
       },
-    });
+    }) : { manter: l.fim.liquido, trocar: null, diferenca: null };
     const avisos = [];
+    if (!comparavel) avisos.push('a oferta acaba antes deste título: não dá para comparar direto, porque não se sabe quanto o dinheiro renderia depois');
     if (!l.liquidez) avisos.push('este título não permite resgate antecipado');
     if (l.tipo === 'Tesouro IPCA+' || l.tipo === 'Tesouro Prefixado') avisos.push('o preço de venda antes do vencimento varia');
-    if (oferta.vencimento !== l.vencimento) avisos.push('o prazo da oferta é diferente do prazo deste título');
-    const minimo = { LCI: REGRAS.prazoMinimo.lciSemIndice, LCA: REGRAS.prazoMinimo.lcaSemIndice }[oferta.tipo];
-    if (minimo && diasCorridos(hoje, oferta.vencimento) < minimo * 30) avisos.push(`prazo menor que o mínimo de ${minimo} meses para ${oferta.tipo}`);
-    const jaNoBanco = linhas.reduce((s, o) => s + (o.id !== l.id && o.instituicao === oferta.instituicao && REGRAS.fgc.cobertos.includes(o.tipo) ? o.hoje.bruto : 0), 0);
+    if (comparavel && oferta.vencimento !== l.vencimento) avisos.push('o prazo da oferta é diferente do prazo deste título');
+    if (aliquotaNova) avisos.push(`considerando a compra em ${dataCompra.split('-').reverse().join('/')} (próximo dia útil), já com IR de ${Math.round(aliquotaNova * 100)}%`);
+    if (minimo && oferta.vencimento < somarMeses(dataCompra, minimo)) avisos.push(`prazo menor que o mínimo de ${minimo} meses para ${oferta.tipo}`);
+    const banco = chaveBanco(oferta.instituicao);
+    const jaNoBanco = abertas.reduce((s, o) => s + (o.id !== l.id && chaveBanco(o.instituicao) === banco && REGRAS.fgc.cobertos.includes(o.tipo) ? o.hoje.bruto : 0), 0);
     if (jaNoBanco + l.hoje.liquido > REGRAS.fgc.porInstituicao) avisos.push(`passaria do limite do FGC em ${oferta.instituicao}`);
-    return { id: l.id, nome: l.nome, instituicao: l.instituicao, vencimento: l.vencimento, ...r, avisos };
+    return { id: l.id, nome: l.nome, instituicao: l.instituicao, vencimento: l.vencimento, ...r, comparavel, dataCompra, aliquota: isenta ? aliquotaNova : null, avisos };
   });
 }
 
 const TIPOS = ['CDB', 'LCI', 'LCA', 'Tesouro Selic', 'Tesouro IPCA+', 'Tesouro Prefixado'];
-const dataValida = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)
-  && !Number.isNaN(tempo(d)) && new Date(tempo(d)).toISOString().startsWith(d);
+// Nomes dos campos como a pessoa os vê na tela.
+const CAMPOS = { id: 'identificação', nome: 'nome', instituicao: 'instituição', tipo: 'tipo', indexador: 'rendimento', aplicado: 'aplicado',
+  taxa: 'taxa', adicional: 'taxa extra', inicio: 'data da aplicação', vencimento: 'vencimento', emissao: 'data de emissão', liquidez: 'resgate antecipado',
+  valorExtrato: 'valor no extrato', dataExtrato: 'data do valor do extrato', quantidade: 'quantidade', resgatado: 'data do resgate' };
 
 // Recusa uma cópia de segurança com dados errados, em vez de mostrar contas erradas.
 export function validarTitulos(titulos) {
   if (!Array.isArray(titulos) || titulos.length === 0) throw new Error('O arquivo não tem uma lista de títulos.');
   const ids = new Set();
   titulos.forEach((t, k) => {
-    const falha = (campo) => { throw new Error(`Título ${k + 1}: campo "${campo}" inválido.`); };
+    const falha = (campo) => { throw new Error(`Título ${k + 1}: confira o campo "${CAMPOS[campo]}".`); };
     for (const campo of ['id', 'nome', 'instituicao']) if (typeof t?.[campo] !== 'string' || !t[campo]) falha(campo);
     if (ids.has(t.id)) falha('id');
     ids.add(t.id);
@@ -264,6 +410,7 @@ export function validarTitulos(titulos) {
     if (!['pre', 'cdi', 'selic', 'ipca'].includes(t.indexador)) falha('indexador');
     if (!(Number.isFinite(t.aplicado) && t.aplicado > 0)) falha('aplicado');
     if (!(Number.isFinite(t.taxa) && t.taxa >= 0 && t.taxa < 5)) falha('taxa');
+    if (t.adicional !== undefined && !(['cdi', 'selic'].includes(t.indexador) && Number.isFinite(t.adicional) && t.adicional > -0.05 && t.adicional < 0.2)) falha('adicional');
     if (!dataValida(t.inicio)) falha('inicio');
     if (!dataValida(t.vencimento) || t.vencimento <= t.inicio) falha('vencimento');
     if (t.emissao !== undefined && !dataValida(t.emissao)) falha('emissao');
@@ -271,6 +418,7 @@ export function validarTitulos(titulos) {
     if (t.valorExtrato !== undefined && !(Number.isFinite(t.valorExtrato) && t.valorExtrato > 0)) falha('valorExtrato');
     if (t.valorExtrato !== undefined && !dataValida(t.dataExtrato)) falha('dataExtrato');
     if (t.quantidade !== undefined && !(Number.isFinite(t.quantidade) && t.quantidade > 0)) falha('quantidade');
+    if (t.resgatado !== undefined && !dataValida(t.resgatado)) falha('resgatado');
   });
   return titulos;
 }

@@ -8,6 +8,8 @@ const indices = { cdi: 0.10, selic: 0.10, ipca: 0.05 };
 const titulo = (extra) => ({ id: 'x', nome: 'T', tipo: 'CDB', instituicao: 'Banco Alfa', aplicado: 1000,
   inicio: '2026-01-02', vencimento: '2028-01-03', indexador: 'pre', taxa: 0.10, liquidez: true, ...extra });
 const c2 = (v) => Math.round(v * 100) / 100;
+// Valor médio de um título que cresce em ritmo constante (a custódia é acumulada no tempo).
+const media = (a, b) => (b - a) / Math.log(b / a);
 
 test('bruto segue o indexador do título', () => {
   const du = c.diasUteis('2026-01-02', '2026-07-01');
@@ -37,14 +39,14 @@ test('depois do vencimento o valor para de crescer', () => {
 test('custódia do Tesouro IPCA+ sai do líquido, proporcional aos dias', () => {
   const t = titulo({ tipo: 'Tesouro IPCA+', instituicao: 'Tesouro', indexador: 'ipca', taxa: 0.07, aplicado: 100000 });
   const [p] = c.carteira([t], '2027-01-02', indices).linhas;
-  assert.equal(p.hoje.custodia, c2(p.hoje.bruto * 0.002));
+  assert.equal(p.hoje.custodia, c2(media(100000, p.hoje.bruto) * 0.002));
   assert.equal(p.hoje.liquido, c2(p.hoje.bruto - p.hoje.iof - p.hoje.ir - p.hoje.custodia));
 });
 
 test('custódia do Selic só sobre o que passa de R$ 10 mil, somando os títulos Selic', () => {
   const selic = (id) => titulo({ id, tipo: 'Tesouro Selic', instituicao: 'Tesouro', indexador: 'selic', taxa: 1, aplicado: 8000, inicio: '2027-01-02', vencimento: '2031-01-02' });
   const linhas = c.carteira([selic('a'), selic('b')], '2028-01-02', indices).linhas;
-  const soma = linhas[0].hoje.bruto + linhas[1].hoje.bruto;
+  const soma = media(8000, linhas[0].hoje.bruto) + media(8000, linhas[1].hoje.bruto);
   const total = linhas[0].hoje.custodia + linhas[1].hoje.custodia;
   assert.ok(Math.abs(total - (soma - 10000) * 0.002) < 0.02);
 });

@@ -27,7 +27,9 @@ export function lerSerie(json) {
   });
 }
 
-export function lerTesouro(csv) {
+export function lerTesouro(csv, agora = new Date()) {
+  // A data vai para a tela: só aceita data de verdade e que não seja do futuro.
+  const limite = new Date(agora.getTime() + 86400000).toISOString().slice(0, 10);
   const [cabecalho, ...linhas] = csv.trim().split(/\r?\n/);
   const col = (nome) => cabecalho.split(';').indexOf(nome);
   const [tipo, vencimento, base, preco] = ['Tipo Titulo', 'Data Vencimento', 'Data Base', 'PU Venda Manha'].map(col);
@@ -36,7 +38,9 @@ export function lerTesouro(csv) {
   let titulos = {};
   for (const linha of linhas) {
     const campos = linha.split(';');
+    if (![campos[base], campos[vencimento]].every((d) => /^\d{2}\/\d{2}\/\d{4}$/.test(d))) throw new Error('data inválida no arquivo do Tesouro');
     const dia = iso(campos[base]);
+    if (dia > limite) throw new Error(`data do futuro no arquivo do Tesouro: ${dia}`);
     if (dia > data) { data = dia; titulos = {}; }
     const valor = Number(campos[preco].replace(',', '.'));
     if (dia === data && valor > 0) titulos[`${campos[tipo]}|${iso(campos[vencimento])}`] = valor;

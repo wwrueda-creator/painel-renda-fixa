@@ -20,6 +20,8 @@ export const REGRAS = {
     // Pessoa física. Vale a data de emissão e integralização do título.
     isentasSeEmitidasAte: '2026-12-31',
     aliquotaDepois: 0.05,
+    // Suposição do painel (não é lei): o dinheiro do resgate é reaplicado no próximo dia útil.
+    diasUteisAteACompra: 1,
     fonte: 'Lei 15.588/2026, arts. 36 a 38 e 40',
     url: 'https://www2.camara.leg.br/legin/fed/lei/2026/lei-15588-15-dezembro-2026-800522-norma-pl.html',
     conferido: CONFERIDO,
@@ -34,6 +36,8 @@ export const REGRAS = {
     conferido: CONFERIDO,
   },
   custodiaTesouro: {
+    // Cobrada sobre o valor dos títulos, provisionada todo dia e paga no resgate ou no vencimento:
+    // por isso o painel acumula ao longo do tempo, e não sobre o valor final.
     aoAno: 0.002,
     isencaoSelic: 10000,
     fonte: 'B3, Tarifas do Tesouro Direto',
@@ -65,6 +69,17 @@ export const REGRAS = {
     fonte: 'Convenção do mercado financeiro (ainda NÃO conferida em fonte oficial)',
     url: null,
     conferido: null,
+    // Feriado nacional que só vale a partir de um ano (mês-dia: primeiro ano).
+    feriadosDesde: {
+      anos: { '11-20': 2024 },
+      fonte: 'Lei 14.759/2023, art. 1º (publicada em 22/12/2023): 20 de novembro é feriado nacional',
+      url: 'https://www2.camara.leg.br/legin/fed/lei/2023/lei-14759-21-dezembro-2023-795091-publicacaooriginal-170522-pl.html',
+      conferido: CONFERIDO,
+    },
   },
+  // Tesouro IPCA+ e Prefixado: se o preço oficial diferir do extrato mais que isto, pode ser outro título
+  // (ex.: com juros semestrais) e o preço não é usado. Escolha do painel, não é lei.
+  diferencaMaximaPreco: 0.20,
   avisoVencimentoDias: 30, // escolha do dono do painel, não é lei
+  avisoOfertaVelhaDias: 7, // escolha do painel: depois disso, pede para confirmar se a oferta ainda vale
 };
