@@ -1,0 +1,46 @@
+# Pedido para importar extratos
+
+Use nos próximos meses: abra uma sessão do Claude Code neste repositório, anexe os extratos (PDF ou imagem) e cole o texto abaixo.
+
+Antes de anexar, apague ou cubra CPF, número de conta e nome. O que você anexa é enviado ao Claude.
+
+```text
+Leia os extratos anexados e gere, para cada um, um arquivo de importação do painel (JSON),
+seguindo o formato de PEDIDO-IMPORTACAO.md. Regras:
+- Grave os arquivos FORA do repositório e me envie. Nunca faça commit de extrato nem de dado meu.
+- Só escreva o que está legível no extrato. Campo que não deu para ler, ou que não aparece,
+  fica null. Nunca deduza nem complete.
+- Não inclua CPF, número de conta nem nome de pessoa.
+- No fim, liste os campos que ficaram vazios.
+```
+
+## Formato
+
+```json
+{
+  "formato": "painel-importacao",
+  "versao": 1,
+  "extrato": { "instituicao": "Banco Exemplo", "data": "2026-12-31", "totalAplicado": 1000.00 },
+  "titulos": [
+    {
+      "codigo": "código do título no extrato, se houver",
+      "nome": "CDB 100% CDI",
+      "tipo": "CDB",
+      "instituicao": "Banco Exemplo",
+      "aplicado": 1000.00,
+      "inicio": "2026-01-02",
+      "vencimento": "2028-01-03",
+      "indexador": "cdi",
+      "taxa": 1.00,
+      "liquidez": true,
+      "valorExtrato": 1100.00
+    }
+  ]
+}
+```
+
+- `tipo`: CDB, LCI, LCA, Tesouro Selic, Tesouro IPCA+ ou Tesouro Prefixado.
+- `indexador`: `pre`, `cdi`, `selic` ou `ipca`.
+- `taxa`: em decimal. 100% do CDI = `1.00`; 92% = `0.92`; 12% ao ano = `0.12`; IPCA + 7% = `0.07`.
+- `liquidez`: `true` se permite resgate antes do vencimento.
+- `totalAplicado`: o total escrito no extrato (serve para conferir a soma). Se não houver, `null`.

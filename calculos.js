@@ -122,8 +122,12 @@ const menor = (a, b) => (a < b ? a : b);
 
 // Valor de cada título em uma data (sem crescer depois do vencimento).
 // A custódia do Tesouro é uma estimativa: 0,20% ao ano sobre o valor na data, proporcional aos dias.
-function posicoes(titulos, data, indices) {
-  const brutos = titulos.map((t) => (data > t.inicio ? brutoEm(t, menor(data, t.vencimento), indices) : t.aplicado));
+// Com "usarExtrato", o Tesouro vale o que o extrato informou (se a data pedida for igual ou posterior).
+function posicoes(titulos, data, indices, usarExtrato = false) {
+  const brutos = titulos.map((t) => {
+    if (usarExtrato && ehTesouro(t) && t.valorExtrato && data >= t.dataExtrato && data < t.vencimento) return t.valorExtrato;
+    return data > t.inicio ? brutoEm(t, menor(data, t.vencimento), indices) : t.aplicado;
+  });
   const selic = titulos.reduce((s, t, k) => s + (t.tipo === 'Tesouro Selic' ? brutos[k] : 0), 0);
   const parteCobradaSelic = selic > 0 ? Math.max(selic - REGRAS.custodiaTesouro.isencaoSelic, 0) / selic : 0;
   return titulos.map((t, k) => {
@@ -141,7 +145,7 @@ function posicoes(titulos, data, indices) {
 
 export function carteira(titulos, hoje, indices) {
   const ordenados = [...titulos].sort((a, b) => a.vencimento.localeCompare(b.vencimento));
-  const agora = posicoes(ordenados, hoje, indices);
+  const agora = posicoes(ordenados, hoje, indices, true);
   const linhas = ordenados.map((t, k) => ({
     ...t,
     hoje: agora[k],
@@ -177,7 +181,7 @@ export function serie(t, hoje, indices) {
     if (ultimoDia > t.inicio) datas.push(ultimoDia);
   }
   if (fim > t.inicio) datas.push(fim);
-  return [[t.inicio, 0], ...datas.map((data) => [data, (posicoes([t], data, indices)[0].liquido / t.aplicado - 1) * 100])];
+  return [[t.inicio, 0], ...datas.map((data) => [data, (posicoes([t], data, indices, data === fim)[0].liquido / t.aplicado - 1) * 100])];
 }
 
 // "Devo trocar?": cada título que ainda não venceu contra a oferta digitada.
@@ -226,6 +230,8 @@ export function validarTitulos(titulos) {
     if (!dataValida(t.vencimento) || t.vencimento <= t.inicio) falha('vencimento');
     if (t.emissao !== undefined && !dataValida(t.emissao)) falha('emissao');
     if (typeof t.liquidez !== 'boolean') falha('liquidez');
+    if (t.valorExtrato !== undefined && !(Number.isFinite(t.valorExtrato) && t.valorExtrato > 0)) falha('valorExtrato');
+    if (t.valorExtrato !== undefined && !dataValida(t.dataExtrato)) falha('dataExtrato');
   });
   return titulos;
 }

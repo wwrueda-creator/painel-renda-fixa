@@ -28,6 +28,7 @@ form{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:
 input,select,button.acao{font:inherit;font-size:16px;color:var(--tx);background:var(--side);border:1px solid var(--bd);border-radius:8px;padding:10px;min-height:44px}
 button.acao{cursor:pointer;background:var(--on);font-weight:600}.botoes{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
 ul.avisos{list-style:none;font-size:12px;color:var(--warn)}
+fieldset{border:1px solid var(--bd);border-radius:8px;padding:12px;margin-top:12px;min-width:0}legend{padding:0 6px;font-weight:600;font-size:13px}.grade input,.grade select{width:100%;min-width:0}.falta{border-color:var(--warn)!important;border-width:2px!important}.alerta{margin-top:8px}button:disabled{opacity:.45;cursor:default}input[type=file]{width:100%}.botoes label{max-width:100%;min-width:0}
 details{font-size:13px;color:var(--mut)}summary{cursor:pointer;padding:8px 0}details li{margin:0 0 8px 18px}a{color:var(--ac)}
 @media(max-width:1100px){.topo{grid-template-columns:1fr}.topo .troca{order:0}.topo .vence{order:1}}
 @media(max-width:1250px){.tb thead{display:none}.tb,.tb tbody,.tb tr,.tb td{display:block}.tb tr{border-bottom:1px solid var(--bd);padding:10px 0}.tb td{border:0;padding:2px 0;display:flex;justify-content:space-between;gap:12px;text-align:right}.tb td::before{content:attr(data-l);color:var(--mut);text-align:left}.tb td:first-child{display:block}.tb td:first-child::before{content:none}}

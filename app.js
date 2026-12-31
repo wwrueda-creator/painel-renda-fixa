@@ -2,6 +2,7 @@
 import * as c from './calculos.js';
 import { REGRAS } from './regras.js';
 import { CARTEIRA_FICTICIA } from './carteira-ficticia.js';
+import { TIPOS, lerImportacao, faltando, avisosImportacao, mesclar } from './importacao.js';
 
 const tela = document.getElementById('tela');
 const CORES = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23'];
@@ -46,7 +47,7 @@ const listaVencimentos = (linhas) => `<ul class="linha">${linhas.map((l) => {
   return `<li class="${situacao === 'em dia' ? '' : 'urg'}"><time>${D(l.vencimento)}</time><span>${esc(l.nome)}<small>${esc(l.instituicao)} · ${texto}</small></span><b>${R(l.fim.liquido)}</b></li>`;
 }).join('')}</ul>`;
 
-const tabela = () => `<table class="tb"><thead><tr><th>Título</th><th>Aplicado</th><th>Bruto hoje</th><th>Imposto</th><th>Custódia</th><th>Líquido hoje</th><th>Ganho líquido</th><th>No vencimento</th></tr></thead><tbody>${dados.linhas.map((l) => `<tr><td><b>${esc(l.nome)}</b><small>${esc(l.instituicao)} · vence ${D(l.vencimento)}</small></td><td data-l="Aplicado">${R(l.aplicado)}</td><td data-l="Bruto hoje">${R(l.hoje.bruto)}</td><td data-l="Imposto">${R(l.hoje.ir + l.hoje.iof)}</td><td data-l="Custódia">${R(l.hoje.custodia)}</td><td data-l="Líquido hoje"><b>${R(l.hoje.liquido)}</b></td><td data-l="Ganho líquido">${delta(l.ganho)}</td><td data-l="No vencimento">${R(l.fim.liquido)}</td></tr>`).join('')}</tbody></table>`;
+const tabela = () => `<table class="tb"><thead><tr><th>Título</th><th>Aplicado</th><th>Bruto hoje</th><th>Imposto</th><th>Custódia</th><th>Líquido hoje</th><th>Ganho líquido</th><th>No vencimento</th></tr></thead><tbody>${dados.linhas.map((l) => `<tr><td><b>${esc(l.nome)}</b><small>${esc(l.instituicao)} · vence ${D(l.vencimento)}${l.tipo.startsWith('Tesouro') && l.valorExtrato ? ` · valor do extrato de ${D(l.dataExtrato)}` : ''}</small></td><td data-l="Aplicado">${R(l.aplicado)}</td><td data-l="Bruto hoje">${R(l.hoje.bruto)}</td><td data-l="Imposto">${R(l.hoje.ir + l.hoje.iof)}</td><td data-l="Custódia">${R(l.hoje.custodia)}</td><td data-l="Líquido hoje"><b>${R(l.hoje.liquido)}</b></td><td data-l="Ganho líquido">${delta(l.ganho)}</td><td data-l="No vencimento">${R(l.fim.liquido)}</td></tr>`).join('')}</tbody></table>`;
 
 const comparacoes = () => {
   const oferta = ler('painel.oferta');
@@ -123,6 +124,97 @@ function desenhaLinhas() {
   box.onpointerleave = (e) => { if (e.pointerType === 'mouse') { tip.hidden = true; cur.setAttribute('visibility', 'hidden'); } };
 }
 
+// ---------- Conferência da importação ----------
+let pendente = null; // o que foi lido e ainda não foi gravado
+
+const ROTULOS = { nome: 'Nome', tipo: 'Tipo', instituicao: 'Instituição', aplicado: 'Aplicado (R$)', inicio: 'Data da aplicação', vencimento: 'Vencimento', indexador: 'Rendimento', taxa: 'Taxa (%)', liquidez: 'Resgate antecipado', valorExtrato: 'Valor no extrato (R$)', codigo: 'Código no extrato' };
+
+function campo(linha, k, nome) {
+  const valor = linha[nome];
+  const falta = faltando(linha).includes(nome) ? ' class="falta"' : '';
+  const escolha = (opcoes) => `<select data-linha="${k}" name="${nome}"${falta}><option value="">— não lido —</option>${opcoes.map(([v, t]) => `<option value="${v}"${String(valor) === v ? ' selected' : ''}>${t}</option>`).join('')}</select>`;
+  let controle;
+  if (nome === 'tipo') controle = escolha(TIPOS.map((t) => [t, t]));
+  else if (nome === 'indexador') controle = escolha([['pre', 'Prefixado (% ao ano)'], ['cdi', '% do CDI'], ['selic', '% da Selic'], ['ipca', 'IPCA + (% ao ano)']]);
+  else if (nome === 'liquidez') controle = escolha([['true', 'Permite'], ['false', 'Não permite']]);
+  else {
+    const tipo = ['inicio', 'vencimento'].includes(nome) ? 'date' : ['aplicado', 'taxa', 'valorExtrato'].includes(nome) ? 'number' : 'text';
+    const mostrado = valor === undefined ? '' : nome === 'taxa' ? +(valor * 100).toFixed(4) : valor;
+    controle = `<input data-linha="${k}" name="${nome}" type="${tipo}"${tipo === 'number' ? ' step="any" inputmode="decimal"' : ''} value="${esc(mostrado)}"${falta}>`;
+  }
+  return `<label>${ROTULOS[nome]}${controle}</label>`;
+}
+
+// O que muda enquanto você corrige: avisos, situação de cada título e o botão.
+function estado() {
+  const { extrato, linhas } = pendente;
+  const guardados = titulosGuardados() ?? [];
+  return {
+    avisos: avisosImportacao(extrato, linhas),
+    incompletas: linhas.filter((l) => faltando(l).length).length,
+    // Simula a gravação para dizer quais títulos são novos.
+    situacao: linhas.map((l) => {
+      if (faltando(l).length) return 'preencha os campos marcados';
+      try { return mesclar(guardados, [l]).novos ? 'novo' : 'já existe: será atualizado, sem duplicar'; } catch (erro) { return erro.message; }
+    }),
+  };
+}
+const htmlAvisos = (avisos) => avisos.map((a) => `<div class="alerta">⚠ <span>${esc(a)}</span></div>`).join('');
+const textoFaltam = (n) => (n ? `Faltam campos em ${n} título(s).` : '');
+
+function conferencia() {
+  const { extrato, linhas } = pendente;
+  const { avisos, incompletas, situacao } = estado();
+  return `<article class="card"><h2>Conferência · ${esc(extrato.instituicao ?? 'instituição não lida')}${extrato.data ? ` · extrato de ${D(extrato.data)}` : ''}</h2>
+<p>Compare cada campo com o extrato antes de gravar. Campo vazio não foi lido.</p>
+<div id="conf-avisos">${htmlAvisos(avisos)}</div>
+${linhas.map((l, k) => `<fieldset><legend>Título ${k + 1} · ${esc(situacao[k])}</legend><form class="grade">${Object.keys(ROTULOS).map((n) => campo(l, k, n)).join('')}</form></fieldset>`).join('')}
+${ficticia ? '<p class="leg">Ao gravar, a carteira fictícia sai e ficam só os títulos importados.</p>' : ''}
+<div class="botoes"><button class="acao" id="gravar"${incompletas ? ' disabled' : ''}>Gravar ${linhas.length} título(s)</button><button class="acao" id="descartar">Descartar</button></div>
+<p class="leg" id="conf-faltam">${textoFaltam(incompletas)}</p></article>`;
+}
+
+async function abrirImportacao(arquivo) {
+  try {
+    pendente = lerImportacao(JSON.parse(await arquivo.text()));
+    mostrar();
+  } catch (erro) {
+    document.getElementById('recado').textContent = `Não foi possível importar. ${erro.message}`;
+  }
+}
+
+function corrigir(controle) {
+  const linha = pendente.linhas[Number(controle.dataset.linha)];
+  const { name, value } = controle;
+  let valor = value.trim() === '' ? undefined : value.trim();
+  if (valor !== undefined && ['aplicado', 'valorExtrato'].includes(name)) valor = Number(valor) > 0 ? Number(valor) : undefined;
+  if (valor !== undefined && name === 'taxa') valor = Number(valor) > 0 ? Number(valor) / 100 : undefined;
+  if (valor !== undefined && name === 'liquidez') valor = valor === 'true';
+  linha[name] = valor;
+  if (name === 'valorExtrato') linha.dataExtrato = valor ? pendente.extrato.data ?? hoje : undefined;
+  // Atualiza só o necessário: redesenhar a tela tiraria o foco do próximo campo.
+  const { avisos, incompletas, situacao } = estado();
+  tela.querySelectorAll('[data-linha]').forEach((e) => e.classList.toggle('falta', faltando(pendente.linhas[Number(e.dataset.linha)]).includes(e.name)));
+  tela.querySelectorAll('legend').forEach((e, k) => { e.textContent = `Título ${k + 1} · ${situacao[k]}`; });
+  tela.querySelector('#conf-avisos').innerHTML = htmlAvisos(avisos);
+  tela.querySelector('#conf-faltam').textContent = textoFaltam(incompletas);
+  tela.querySelector('#gravar').disabled = incompletas > 0;
+}
+
+function gravarImportacao() {
+  const { avisos } = estado();
+  if (avisos.length && !confirm(`Ainda há aviso(s):\n\n${avisos.join('\n')}\n\nGravar mesmo assim?`)) return;
+  try {
+    const r = mesclar(titulosGuardados() ?? [], pendente.linhas);
+    gravar('painel.titulos', r.titulos);
+    pendente = null;
+    mostrar();
+    document.getElementById('recado').textContent = `Gravado: ${r.novos} novo(s), ${r.atualizados} atualizado(s).`;
+  } catch (erro) {
+    document.getElementById('recado').textContent = `Não foi possível gravar. ${erro.message}`;
+  }
+}
+
 // ---------- Telas ----------
 const TELAS = {
   resumo() {
@@ -174,7 +266,9 @@ ${resultados}
 
   importar() {
     return `${cabecalho('Importar')}
-<article class="card"><h2>Extratos</h2><p>A leitura de extratos será criada na próxima etapa.</p></article>
+<article class="card"><h2>Importar extrato</h2><p>Envie o extrato ao Claude com o pedido do arquivo PEDIDO-IMPORTACAO.md e abra aqui o arquivo que ele gerar. Nada é gravado antes da sua conferência.</p>
+<div class="botoes"><label>Arquivo de importação<input type="file" id="importar-arquivo" accept="application/json,.json"></label></div></article>
+${pendente ? conferencia() : ''}
 <article class="card"><h2>Cópia de segurança</h2><p>Seus dados ficam só neste aparelho. A cópia é um arquivo com os seus títulos: guarde em local privado e nunca no GitHub.</p>
 <div class="botoes"><button class="acao" id="salvar">Salvar cópia</button><label>Restaurar cópia<input type="file" id="restaurar" accept="application/json,.json"></label>
 ${ficticia ? '' : '<button class="acao" id="apagar">Apagar meus dados deste aparelho</button>'}</div><p id="recado" role="status"></p></article>`;
@@ -232,15 +326,22 @@ tela.addEventListener('click', (e) => {
     desenhaLinhas();
   }
   if (e.target.id === 'salvar') salvarCopia();
+  if (e.target.id === 'gravar') gravarImportacao();
+  if (e.target.id === 'descartar') { pendente = null; mostrar(); }
   if (e.target.id === 'apagar' && confirm('Apagar os seus títulos deste aparelho? Sem uma cópia, não há como recuperar.')) {
     localStorage.removeItem('painel.titulos');
     localStorage.removeItem('painel.oferta');
     mostrar();
   }
 });
-tela.addEventListener('change', (e) => { if (e.target.id === 'restaurar' && e.target.files[0]) restaurarCopia(e.target.files[0]); });
+tela.addEventListener('change', (e) => {
+  if (e.target.id === 'restaurar' && e.target.files[0]) restaurarCopia(e.target.files[0]);
+  if (e.target.id === 'importar-arquivo' && e.target.files[0]) abrirImportacao(e.target.files[0]);
+  if (e.target.dataset.linha !== undefined) corrigir(e.target);
+});
 tela.addEventListener('submit', (e) => {
   e.preventDefault();
+  if (e.target.id !== 'oferta') return;
   const f = Object.fromEntries(new FormData(e.target));
   gravar('painel.oferta', { ...f, taxa: Number(f.taxa) / 100 });
   mostrar();

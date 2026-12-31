@@ -1,6 +1,6 @@
 // Funciona sem internet: tenta a rede primeiro e usa a cópia guardada se falhar.
-const CACHE = 'painel-v1';
-const ARQUIVOS = ['./', 'index.html', 'estilo.css', 'app.js', 'calculos.js', 'regras.js', 'carteira-ficticia.js',
+const CACHE = 'painel-v3';
+const ARQUIVOS = ['./', 'index.html', 'estilo.css', 'app.js', 'calculos.js', 'regras.js', 'carteira-ficticia.js', 'importacao.js',
   'dados/indices.json', 'manifest.webmanifest', 'icones/icone-180.png', 'icones/icone-192.png', 'icones/icone-512.png'];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ARQUIVOS)).then(() => self.skipWaiting())));
