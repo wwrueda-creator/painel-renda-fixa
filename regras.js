@@ -77,6 +77,9 @@ export const REGRAS = {
       conferido: CONFERIDO,
     },
   },
+  // Tesouro IPCA+ e Prefixado: se o preço oficial diferir do extrato mais que isto, pode ser outro título
+  // (ex.: com juros semestrais) e o preço não é usado. Escolha do painel, não é lei.
+  diferencaMaximaPreco: 0.20,
   avisoVencimentoDias: 30, // escolha do dono do painel, não é lei
   avisoOfertaVelhaDias: 7, // escolha do painel: depois disso, pede para confirmar se a oferta ainda vale
 };

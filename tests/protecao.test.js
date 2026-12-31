@@ -74,13 +74,13 @@ test('33: .gitignore, política da página e data do Tesouro', () => {
 });
 
 // Simula o service worker: rede e cache falsos.
-function trabalhador({ rede, guardado = {}, nomes = [] }) {
+function trabalhador({ rede, guardado = {}, nomes = [], esperas = [] }) {
   const ouvintes = {}, apagados = [], cache = new Map(Object.entries(guardado));
   const loja = { match: async (r) => cache.get(r.url), put: async (r, resposta) => { cache.set(r.url, resposta); }, addAll: async () => {} };
   const contexto = {
     self: { addEventListener: (n, f) => { ouvintes[n] = f; }, location: { origin: 'https://x' }, skipWaiting() {}, clients: { claim() {} } },
     caches: { open: async () => loja, keys: async () => nomes, delete: async (n) => { apagados.push(n); } },
-    fetch: rede, setTimeout: (f) => setTimeout(f, 20), clearTimeout,
+    fetch: rede, setTimeout: (f) => { esperas.push(1); return setTimeout(f, 20); }, clearTimeout,
   };
   vm.runInNewContext(ler('sw.js'), contexto);
   const pedir = (url = 'https://x/dados/precos.json') => new Promise((ok, falhou) => ouvintes.fetch({
@@ -112,13 +112,21 @@ test('21: rede boa atualiza a cópia; sem cópia, espera a rede', async () => {
 });
 
 test('28: só apaga caches antigos do próprio painel', async () => {
-  const sw = trabalhador({ nomes: ['painel-v4', 'painel-v5', 'outro-app-v1'] });
+  const sw = trabalhador({ nomes: ['painel-v5', 'painel-v6', 'outro-app-v1'] });
   await sw.ativar();
-  assert.deepEqual(sw.apagados, ['painel-v4']);
+  assert.deepEqual(sw.apagados, ['painel-v5']);
 });
 
 test('sw.js guarda todos os arquivos que o painel usa sem internet', () => {
-  for (const arquivo of ['app.js', 'calculos.js', 'regras.js', 'importacao.js', 'textos.js', 'PEDIDO-IMPORTACAO.md']) {
+  for (const arquivo of ['app.js', 'calculos.js', 'regras.js', 'importacao.js', 'textos.js', 'armazenamento.js', 'PEDIDO-IMPORTACAO.md']) {
     assert.ok(ler('sw.js').includes(`'${arquivo}'`), arquivo);
   }
+});
+
+test('46: depois de estourar o tempo, os pedidos seguintes usam a cópia direto', async () => {
+  const esperas = [], outro = 'https://x/dados/indices.json';
+  const sw = trabalhador({ rede: () => new Promise(() => {}), guardado: { [url]: resposta('velha'), [outro]: resposta('velha 2') }, esperas });
+  assert.equal((await sw.pedir()).corpo, 'velha');
+  assert.equal((await sw.pedir(outro)).corpo, 'velha 2');
+  assert.equal(esperas.length, 1);
 });

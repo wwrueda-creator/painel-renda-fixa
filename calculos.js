@@ -156,13 +156,13 @@ export function situacaoVencimento(vencimento, hoje) {
 }
 
 // Compara na mesma data: ficar até o vencimento ou resgatar hoje e reaplicar.
-export function manterOuTrocar({ hoje, vencimento, liquidoNoVencimento, liquidoHoje, oferta }) {
+export function manterOuTrocar({ hoje, dataCompra = hoje, vencimento, liquidoNoVencimento, liquidoHoje, oferta }) {
   const novo = resultado({
     tipo: oferta.tipo,
     aplicado: liquidoHoje,
     bruto: oferta.brutoAte(liquidoHoje),
-    inicio: hoje,
-    emissao: oferta.emissao ?? hoje,
+    inicio: dataCompra,
+    emissao: oferta.emissao ?? dataCompra,
     data: vencimento,
   });
   return {
@@ -216,7 +216,8 @@ export function brutoEm(t, data, indices) {
 export function naoSuportado(t) {
   const nome = String(t?.nome ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   if (!String(t?.tipo ?? '').startsWith('Tesouro') && !nome.includes('tesouro')) return null;
-  if (!/semestra|renda\s*(\+|mais)|educa\s*(\+|mais)/.test(nome)) return null;
+  // Juros semestrais também abreviado: "Juros Sem.", "J. Semest.", "Cupom Sem.".
+  if (!/semes|\b(j|jur|juros|cupom|cupons)\.?\s*sem\b(?!\s+juros)|renda\s*(\+|mais)|educa\s*(\+|mais)/.test(nome)) return null;
   return 'o painel não calcula Tesouro com juros semestrais, Renda+ nem Educa+';
 }
 
@@ -230,8 +231,12 @@ function valorDeMercado(t, data, indices) {
   const doExtrato = t.valorExtrato && data >= t.dataExtrato ? { data: t.dataExtrato, valor: t.valorExtrato } : null;
   const oficial = preco && t.quantidade && indices.precos.data >= t.inicio && data >= indices.precos.data
     ? { data: indices.precos.data, valor: centavos(preco * t.quantidade) } : null;
-  if (oficial && (!doExtrato || oficial.data > doExtrato.data)) return { ...oficial, origem: 'preço oficial' };
-  return doExtrato ? { ...doExtrato, origem: 'extrato' } : null;
+  const usarOficial = oficial && (!doExtrato || oficial.data > doExtrato.data);
+  // Preço muito longe do extrato: o título guardado pode ser outro (ex.: paga juros semestrais).
+  const longe = usarOficial && ['Tesouro IPCA+', 'Tesouro Prefixado'].includes(t.tipo) && t.valorExtrato
+    && Math.abs(oficial.valor / t.valorExtrato - 1) > REGRAS.diferencaMaximaPreco;
+  if (usarOficial && !longe) return { ...oficial, origem: 'preço oficial' };
+  return doExtrato ? { ...doExtrato, origem: 'extrato', ...(longe && { precoRecusado: true }) } : null;
 }
 
 export const rendimentoAoAno = (aplicado, liquido, dias) =>
@@ -362,13 +367,14 @@ export function compararOferta(linhas, oferta, hoje, indices) {
     const comparavel = oferta.vencimento >= l.vencimento;
     const r = comparavel ? manterOuTrocar({
       hoje,
+      dataCompra,
       vencimento: l.vencimento,
       liquidoNoVencimento: l.fim.liquido,
       liquidoHoje: l.hoje.liquido,
       oferta: {
         tipo: oferta.tipo,
         emissao: dataCompra,
-        brutoAte: (valor) => brutoEm({ ...oferta, aplicado: valor, inicio: hoje }, l.vencimento, indices),
+        brutoAte: (valor) => brutoEm({ ...oferta, aplicado: valor, inicio: dataCompra }, l.vencimento, indices),
       },
     }) : { manter: l.fim.liquido, trocar: null, diferenca: null };
     const avisos = [];

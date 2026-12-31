@@ -24,13 +24,35 @@ export function mudancas(antes, depois) {
     .map(([k, [nome, mostrar = String]]) => `${nome}: ${antes[k] === undefined ? '—' : mostrar(antes[k])} → ${depois[k] === undefined ? '—' : mostrar(depois[k])}`);
 }
 
+// Resumo do FGC em uma linha. Vazio quando está tudo dentro do limite.
+export function resumoFGC({ acimaDoLimite, acimaDoTetoGlobal }, noVencimento) {
+  return [
+    ...(acimaDoLimite.length ? [`acima do limite: ${acimaDoLimite.join(', ')}`] : []),
+    ...(acimaDoTetoGlobal ? ['total acima do teto'] : []),
+    ...(noVencimento.length ? [`pode passar no vencimento: ${noVencimento.map((b) => b.instituicao).join(', ')}`] : []),
+  ].join(' · ');
+}
+
+// Do arquivo PEDIDO-IMPORTACAO.md, só o que vai para o Claude: o pedido e o formato.
+export function pedidoParaCopiar(arquivo) {
+  const pedido = arquivo.match(/```text\r?\n([\s\S]*?)```/)?.[1];
+  const formato = arquivo.indexOf('## Formato');
+  return pedido && formato >= 0 ? `${pedido.trim()}\n\n${arquivo.slice(formato).trim()}\n` : '';
+}
+
 // Afasta posições verticais próximas demais, mantendo a ordem. Devolve na ordem recebida.
-export function separar(posicoes, minimo) {
+// Com "maximo", quem passaria do fim empurra o grupo para cima.
+export function separar(posicoes, minimo, maximo = Infinity) {
   const saida = [...posicoes];
   let anterior = -Infinity;
   for (const [y, k] of posicoes.map((y, k) => [y, k]).sort((a, b) => a[0] - b[0])) {
     anterior = Math.max(y, anterior + minimo);
     saida[k] = anterior;
+  }
+  let limite = maximo;
+  for (const [, k] of saida.map((y, k) => [y, k]).sort((a, b) => b[0] - a[0])) {
+    saida[k] = Math.min(saida[k], limite);
+    limite = saida[k] - minimo;
   }
   return saida;
 }

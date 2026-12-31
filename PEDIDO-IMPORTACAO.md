@@ -6,8 +6,8 @@ Antes de anexar, apague ou cubra CPF, número de conta e nome. O que você anexa
 
 ```text
 Leia os extratos anexados e gere, para cada um, um arquivo de importação do painel (JSON),
-seguindo o formato de PEDIDO-IMPORTACAO.md. Regras:
-- Grave os arquivos FORA do repositório e me envie. Nunca faça commit de extrato nem de dado meu.
+seguindo o formato abaixo. Regras:
+- Me envie cada arquivo para baixar. Não publique nem guarde em repositório meu extrato ou dado.
 - Só escreva o que está legível no extrato. Campo que não deu para ler, ou que não aparece,
   fica null. Nunca deduza nem complete.
 - O painel não calcula Tesouro com juros semestrais, Renda+ e Educa+: não os converta em
