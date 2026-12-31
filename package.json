@@ -1,0 +1,6 @@
+{
+  "name": "painel-renda-fixa",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test" }
+}
