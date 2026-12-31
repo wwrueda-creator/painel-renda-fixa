@@ -319,3 +319,40 @@ test('49: o texto copiado é só o pedido e o formato', () => {
   assert.doesNotMatch(texto, /nos próximos meses|neste repositório|PEDIDO-IMPORTACAO\.md|commit/i);
   assert.equal(pedidoParaCopiar('qualquer'), '');
 });
+
+test('50: "Restaurar cópia" recusa arquivo de importação e lista sem id', () => {
+  const { id, ...semId } = bom;
+  const importacao = { formato: 'painel-importacao', versao: 1, titulos: [bruto()] };
+  for (const arquivo of [importacao, { ...importacao, titulos: [semId] }, { ...importacao, titulos: [bom] }]) {
+    assert.throws(() => lerCopia(arquivo), /tela Importar/);
+  }
+  for (const arquivo of [[semId], [bruto(), bruto()], { titulos: [bruto()] }, { versao: 1, titulos: [semId], oferta: null }]) {
+    assert.throws(() => lerCopia(arquivo), /tela Importar/, JSON.stringify(arquivo));
+  }
+});
+
+test('50: cópias de verdade continuam restaurando', () => {
+  const { id, ...semId } = ruim;
+  assert.deepEqual(lerCopia({ versao: 1, titulos: [bom], oferta: null }).titulos, [bom]); // cópia antiga
+  assert.deepEqual(lerCopia([ruim]).separados, [ruim]); // o que está guardado, só com problema
+  assert.deepEqual(lerCopia({ versao: 1, titulos: [], oferta: null, separados: [semId] }).separados, [semId]);
+  assert.deepEqual(lerCopia({ versao: 1, titulos: [bom], separados: [semId] }).separados, [semId]);
+});
+
+test('51: push forçado na própria main confere todo o histórico', () => {
+  const pasta = mkdtempSync(join(tmpdir(), 'ci-main-'));
+  const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: pasta, stdio: 'pipe' });
+  const commit = () => { git('add', '-A'); git('commit', '-qm', 'x'); };
+  git('init', '-q', '-b', 'main');
+  cpSync(join(raiz, 'scripts'), join(pasta, 'scripts'), { recursive: true });
+  commit();
+  writeFileSync(join(pasta, 'extrato.txt'), 'x'); commit();
+  rmSync(join(pasta, 'extrato.txt')); commit();
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  for (const base of ['0'.repeat(40), 'a'.repeat(40)]) {
+    const r = spawnSync('node', ['scripts/bloqueio.mjs', 'ci', base], { cwd: pasta, encoding: 'utf8' });
+    assert.equal(r.status, 1, base);
+    assert.match(r.stderr, /extrato\.txt/);
+  }
+  rmSync(pasta, { recursive: true, force: true });
+});

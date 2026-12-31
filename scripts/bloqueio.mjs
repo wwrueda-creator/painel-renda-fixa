@@ -269,8 +269,10 @@ function problemasNoGitHub(base) {
   if (!/^0+$/.test(base) && existe(base)) olharCommits(`${base}..HEAD`);
   else {
     // Branch nova, ou o commit base sumiu (push forçado): confere tudo o que não está na main.
+    // Se nada ficar de fora dela (push forçado na própria main), confere o histórico inteiro.
     const main = ['origin/main', 'main'].find(existe);
-    olharCommits('HEAD', ...(main ? ['--not', main] : []));
+    const foraDaMain = main && git('rev-list', 'HEAD', '--not', main).length;
+    olharCommits('HEAD', ...(foraDaMain ? ['--not', main] : []));
   }
   return [...achados];
 }

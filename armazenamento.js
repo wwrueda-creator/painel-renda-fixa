@@ -80,10 +80,15 @@ export function corrigirSeparado(antes, k, novo) {
 
 // Aceita a cópia de segurança e também o arquivo "o que está guardado".
 export function lerCopia(copia) {
+  // Arquivo de importação não é cópia: restaurá-lo apagaria os títulos e a oferta.
+  const usarImportar = () => { throw new Error('Este arquivo não é uma cópia do painel. Para trazer um extrato, use a tela Importar (Arquivo de importação).'); };
+  if (copia?.formato === 'painel-importacao') usarImportar();
   const titulos = Array.isArray(copia) ? copia : copia?.titulos;
   const aParte = Array.isArray(copia?.separados) ? copia.separados : [];
   if (!Array.isArray(titulos) || !(titulos.length + aParte.length)) validarTitulos([]);
   const { bons, ruins } = dividir(titulos);
+  // Sem título bom e sem nenhuma identificação, não saiu do painel.
+  if (!bons.length && !aParte.length && !titulos.some((t) => t?.id)) usarImportar();
   const separados = juntar(aParte, ruins);
   // Só separa o que parece um título; qualquer outra coisa é recusada.
   if (separados.some((t) => typeof t?.nome !== 'string' || !t.nome)) validarTitulos(separados);

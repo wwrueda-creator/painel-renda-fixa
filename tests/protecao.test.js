@@ -112,9 +112,9 @@ test('21: rede boa atualiza a cópia; sem cópia, espera a rede', async () => {
 });
 
 test('28: só apaga caches antigos do próprio painel', async () => {
-  const sw = trabalhador({ nomes: ['painel-v5', 'painel-v6', 'outro-app-v1'] });
+  const sw = trabalhador({ nomes: ['painel-v6', 'painel-v7', 'outro-app-v1'] });
   await sw.ativar();
-  assert.deepEqual(sw.apagados, ['painel-v5']);
+  assert.deepEqual(sw.apagados, ['painel-v6']);
 });
 
 test('sw.js guarda todos os arquivos que o painel usa sem internet', () => {
