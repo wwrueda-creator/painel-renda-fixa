@@ -1,0 +1,17 @@
+# Extratos e dados pessoais nunca vão para o GitHub
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.heic
+*.csv
+*.xls
+*.xlsx
+*.ofx
+*.zip
+*.json
+*extrato*
+!icones/icone-*.png
+!package.json
+!.claude/settings.json
+!dados/indices.json

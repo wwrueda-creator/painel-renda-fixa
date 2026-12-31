@@ -104,3 +104,128 @@ export function manterOuTrocar({ hoje, vencimento, liquidoNoVencimento, liquidoH
     diferenca: centavos(novo.liquido - liquidoNoVencimento),
   };
 }
+
+// ---------- Contas da carteira ----------
+
+export function brutoEm(t, data, indices) {
+  const du = diasUteis(t.inicio, data);
+  if (t.indexador === 'pre') return brutoPrefixado(t.aplicado, t.taxa, du);
+  if (t.indexador === 'ipca') return brutoIPCA(t.aplicado, indices.ipca, t.taxa, du);
+  return brutoPosFixado(t.aplicado, indices[t.indexador], t.taxa, du);
+}
+
+export const rendimentoAoAno = (aplicado, liquido, dias) =>
+  (dias > 0 ? (liquido / aplicado) ** (365 / dias) - 1 : 0);
+
+const ehTesouro = (t) => t.tipo.startsWith('Tesouro');
+const menor = (a, b) => (a < b ? a : b);
+
+// Valor de cada título em uma data (sem crescer depois do vencimento).
+// A custódia do Tesouro é uma estimativa: 0,20% ao ano sobre o valor na data, proporcional aos dias.
+function posicoes(titulos, data, indices) {
+  const brutos = titulos.map((t) => (data > t.inicio ? brutoEm(t, menor(data, t.vencimento), indices) : t.aplicado));
+  const selic = titulos.reduce((s, t, k) => s + (t.tipo === 'Tesouro Selic' ? brutos[k] : 0), 0);
+  const parteCobradaSelic = selic > 0 ? Math.max(selic - REGRAS.custodiaTesouro.isencaoSelic, 0) / selic : 0;
+  return titulos.map((t, k) => {
+    const fim = menor(data, t.vencimento);
+    const r = resultado({ tipo: t.tipo, aplicado: t.aplicado, bruto: brutos[k], inicio: t.inicio, data: fim, emissao: t.emissao });
+    let custodia = 0;
+    if (ehTesouro(t)) {
+      const base = t.tipo === 'Tesouro Selic' ? brutos[k] * parteCobradaSelic : brutos[k];
+      const anual = base * REGRAS.custodiaTesouro.aoAno;
+      custodia = centavos(anual * Math.max(diasCorridos(t.inicio, fim), 0) / 365);
+    }
+    return { ...r, custodia, liquido: centavos(r.liquido - custodia) };
+  });
+}
+
+export function carteira(titulos, hoje, indices) {
+  const ordenados = [...titulos].sort((a, b) => a.vencimento.localeCompare(b.vencimento));
+  const agora = posicoes(ordenados, hoje, indices);
+  const linhas = ordenados.map((t, k) => ({
+    ...t,
+    hoje: agora[k],
+    // No vencimento deste título; a isenção do Selic considera os outros na mesma data.
+    fim: posicoes(ordenados, t.vencimento, indices)[k],
+    ganho: centavos(agora[k].liquido - t.aplicado),
+    dias: Math.max(diasCorridos(t.inicio, menor(hoje, t.vencimento)), 0),
+    venc: situacaoVencimento(t.vencimento, hoje),
+  }));
+  const soma = (f) => centavos(linhas.reduce((s, l) => s + f(l), 0));
+  return {
+    linhas,
+    totais: {
+      aplicado: soma((l) => l.aplicado),
+      bruto: soma((l) => l.hoje.bruto),
+      imposto: soma((l) => l.hoje.ir + l.hoje.iof),
+      custodia: soma((l) => l.hoje.custodia),
+      liquido: soma((l) => l.hoje.liquido),
+      noVencimento: soma((l) => l.fim.liquido),
+    },
+    fgc: fgc(linhas.map((l) => ({ tipo: l.tipo, instituicao: l.instituicao, valor: l.hoje.bruto }))),
+  };
+}
+
+// Pontos [data, rendimento líquido acumulado em %] no fim de cada mês, até hoje.
+export function serie(t, hoje, indices) {
+  const fim = menor(hoje, t.vencimento);
+  const datas = [];
+  const d = new Date(tempo(t.inicio));
+  for (let mes = d.getUTCMonth() + 1; ; mes += 1) {
+    const ultimoDia = new Date(Date.UTC(d.getUTCFullYear(), mes, 0)).toISOString().slice(0, 10);
+    if (ultimoDia >= fim) break;
+    if (ultimoDia > t.inicio) datas.push(ultimoDia);
+  }
+  if (fim > t.inicio) datas.push(fim);
+  return [[t.inicio, 0], ...datas.map((data) => [data, (posicoes([t], data, indices)[0].liquido / t.aplicado - 1) * 100])];
+}
+
+// "Devo trocar?": cada título que ainda não venceu contra a oferta digitada.
+export function compararOferta(linhas, oferta, hoje, indices) {
+  return linhas.filter((l) => l.vencimento > hoje).map((l) => {
+    const r = manterOuTrocar({
+      hoje,
+      vencimento: l.vencimento,
+      liquidoNoVencimento: l.fim.liquido,
+      liquidoHoje: l.hoje.liquido,
+      oferta: {
+        tipo: oferta.tipo,
+        brutoAte: (valor) => brutoEm({ ...oferta, aplicado: valor, inicio: hoje }, l.vencimento, indices),
+      },
+    });
+    const avisos = [];
+    if (!l.liquidez) avisos.push('este título não permite resgate antecipado');
+    if (l.tipo === 'Tesouro IPCA+' || l.tipo === 'Tesouro Prefixado') avisos.push('o preço de venda antes do vencimento varia');
+    if (oferta.vencimento !== l.vencimento) avisos.push('o prazo da oferta é diferente do prazo deste título');
+    const minimo = { LCI: REGRAS.prazoMinimo.lciSemIndice, LCA: REGRAS.prazoMinimo.lcaSemIndice }[oferta.tipo];
+    if (minimo && diasCorridos(hoje, oferta.vencimento) < minimo * 30) avisos.push(`prazo menor que o mínimo de ${minimo} meses para ${oferta.tipo}`);
+    const jaNoBanco = linhas.reduce((s, o) => s + (o.id !== l.id && o.instituicao === oferta.instituicao && REGRAS.fgc.cobertos.includes(o.tipo) ? o.hoje.bruto : 0), 0);
+    if (jaNoBanco + l.hoje.liquido > REGRAS.fgc.porInstituicao) avisos.push(`passaria do limite do FGC em ${oferta.instituicao}`);
+    return { id: l.id, nome: l.nome, instituicao: l.instituicao, vencimento: l.vencimento, ...r, avisos };
+  });
+}
+
+const TIPOS = ['CDB', 'LCI', 'LCA', 'Tesouro Selic', 'Tesouro IPCA+', 'Tesouro Prefixado'];
+const dataValida = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)
+  && !Number.isNaN(tempo(d)) && new Date(tempo(d)).toISOString().startsWith(d);
+
+// Recusa uma cópia de segurança com dados errados, em vez de mostrar contas erradas.
+export function validarTitulos(titulos) {
+  if (!Array.isArray(titulos) || titulos.length === 0) throw new Error('O arquivo não tem uma lista de títulos.');
+  const ids = new Set();
+  titulos.forEach((t, k) => {
+    const falha = (campo) => { throw new Error(`Título ${k + 1}: campo "${campo}" inválido.`); };
+    for (const campo of ['id', 'nome', 'instituicao']) if (typeof t?.[campo] !== 'string' || !t[campo]) falha(campo);
+    if (ids.has(t.id)) falha('id');
+    ids.add(t.id);
+    if (!TIPOS.includes(t.tipo)) falha('tipo');
+    if (!['pre', 'cdi', 'selic', 'ipca'].includes(t.indexador)) falha('indexador');
+    if (!(Number.isFinite(t.aplicado) && t.aplicado > 0)) falha('aplicado');
+    if (!(Number.isFinite(t.taxa) && t.taxa >= 0 && t.taxa < 5)) falha('taxa');
+    if (!dataValida(t.inicio)) falha('inicio');
+    if (!dataValida(t.vencimento) || t.vencimento <= t.inicio) falha('vencimento');
+    if (t.emissao !== undefined && !dataValida(t.emissao)) falha('emissao');
+    if (typeof t.liquidez !== 'boolean') falha('liquidez');
+  });
+  return titulos;
+}
