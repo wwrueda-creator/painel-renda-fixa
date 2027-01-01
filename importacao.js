@@ -1,5 +1,5 @@
 // Importação de extratos: o que foi lido, o que falta e como juntar sem duplicar.
-import { validarTitulos, dataValida, chaveBanco, naoSuportado, diasCorridos } from './calculos.js';
+import { validarTitulos, dataValida, chaveBanco, naoSuportado, diasCorridos, erroIncompleto } from './calculos.js';
 
 export const TIPOS = ['CDB', 'LCI', 'LCA', 'Tesouro Selic', 'Tesouro IPCA+', 'Tesouro Prefixado'];
 export const INDEXADORES = ['pre', 'cdi', 'selic', 'ipca'];
@@ -305,4 +305,73 @@ export function mesclar(guardados, linhas, hoje = new Date().toISOString().slice
   }
   const quantos = (acao) => detalhes.filter((d) => d.acao === acao).length;
   return { titulos: titulos.length ? validarTitulos(titulos) : titulos, novos: quantos('novo'), atualizados: quantos('atualiza'), detalhes };
+}
+
+// ---------- Incompletos já guardados ----------
+// É o mesmo título com dados faltando? Banco, tipo, código (ou nome) iguais, e nada que os dois tragam pode diferir.
+// Sem código, é preciso ter o aplicado e o vencimento nos dois. Na dúvida, não é.
+const IGUAIS_SE_VIEREM = ['inicio', 'vencimento', 'aplicado', 'indexador', 'taxa', 'adicional'];
+function mesmoIncompleto(a, b) {
+  if (!a.tipo || a.tipo !== b.tipo || !mesmoBanco(a, b)) return false;
+  if (a.emissor && b.emissor && chaveBanco(a.emissor) !== chaveBanco(b.emissor)) return false;
+  const codigos = comCodigo(a, b);
+  if (codigos ? normal(a.codigo) !== normal(b.codigo) : normal(a.nome) !== normal(b.nome)) return false;
+  if (IGUAIS_SE_VIEREM.some((c) => a[c] !== undefined && b[c] !== undefined && a[c] !== b[c])) return false;
+  return Boolean(codigos) || [a, b].every((t) => t.aplicado !== undefined && t.vencimento !== undefined);
+}
+
+const pontosDe = (...titulos) => [...new Map(titulos.flatMap((t) => [...(t.historico ?? []),
+  ...(t.valorExtrato && t.dataExtrato ? [{ data: t.dataExtrato, valor: t.valorExtrato }] : [])]).map((p) => [p.data, p.valor]))]
+  .sort(([a], [b]) => a.localeCompare(b)).map(([data, valor]) => ({ data, valor }));
+const comHistorico = (titulo, pontos) => (pontos.length > 1 ? { ...titulo, historico: pontos } : titulo);
+
+// Junta o registro guardado com o que veio agora: vale o do extrato mais novo.
+function fundir(guardado, novo) {
+  const antigo = Boolean(guardado.extratoData && novo.extratoData && novo.extratoData < guardado.extratoData);
+  const [velho, atual] = antigo ? [novo, guardado] : [guardado, novo];
+  return { acao: antigo ? 'antigo' : 'atualiza', titulo: comHistorico({ ...velho, ...atual }, pontosDe(velho, atual)) };
+}
+
+// O que fica guardado depois de importar: "r" é o resultado de mesclar; "incompletos", as linhas que ficaram sem dados.
+export function juntarImportacao(separados, r, incompletos) {
+  const lista = [...separados];
+  const usados = new Set();
+  const candidatos = (novo) => lista.map((t, k) => k).filter((k) => !usados.has(k) && lista[k]?.incompleto && !erroIncompleto(lista[k]) && mesmoIncompleto(lista[k], novo));
+  // Primeiro os idênticos, para duas compras iguais não trocarem de lugar.
+  const exatos = incompletos.map((novo) => {
+    const k = lista.findIndex((t, i) => !usados.has(i) && JSON.stringify(t) === JSON.stringify(novo));
+    if (k >= 0) usados.add(k);
+    return k;
+  });
+  const linhas = incompletos.map((novo, n) => {
+    if (exatos[n] >= 0) return { acao: 'igual' };
+    const iguais = candidatos(novo).sort((a, b) => (lista[b].extratoData ?? '').localeCompare(lista[a].extratoData ?? ''));
+    if (!iguais.length) {
+      usados.add(lista.push(novo) - 1);
+      return { acao: 'novo' };
+    }
+    const { acao, titulo } = fundir(lista[iguais[0]], novo);
+    lista[iguais[0]] = titulo;
+    usados.add(iguais[0]);
+    return { acao, outros: iguais.length - 1 };
+  });
+  // O título que agora veio completo toma o lugar do registro incompleto (um para cada).
+  let titulos = r.titulos;
+  const absorvidos = [], parecidos = [], saem = new Set();
+  r.detalhes.forEach((d, detalhe) => {
+    const iguais = candidatos(d.depois);
+    if (!iguais.length) return;
+    // Já havia o título nas contas: pode ser outra compra igual. Não some sozinho.
+    if (d.acao !== 'novo') { parecidos.push({ detalhe, quantos: iguais.length, nome: lista[iguais[0]].nome }); return; }
+    const velho = lista[iguais[0]];
+    usados.add(iguais[0]);
+    saem.add(iguais[0]);
+    const pontos = pontosDe(velho, d.depois);
+    const ultimo = pontos.at(-1);
+    titulos = titulos.map((t) => (t.id !== d.depois.id ? t : comHistorico({ ...t,
+      ...(ultimo && { valorExtrato: ultimo.valor, dataExtrato: ultimo.data }) }, pontos)));
+    absorvidos.push({ detalhe, nome: velho.nome });
+    if (iguais.length > 1) parecidos.push({ detalhe, quantos: iguais.length - 1, nome: velho.nome });
+  });
+  return { titulos, separados: lista.filter((_, k) => !saem.has(k)), linhas, absorvidos, parecidos };
 }

@@ -403,6 +403,8 @@ export function carteira(titulos, hoje, indices, incompletos = []) {
   return {
     linhas,
     abertas,
+    // Quantos entram nos totais: zero quer dizer que não há o que somar.
+    calculados: abertas.length + comLiquido.length,
     encerradas: linhas.filter((l) => l.encerrado),
     totais: {
       aplicado: soma((l) => l.aplicado, (l) => l.aplicado),
@@ -509,17 +511,21 @@ function quedaDoIR(a, hoje) {
   return null;
 }
 
-const ORDEM_DAS_ACOES = ['substituir', 'naoRenovar', 'reserva', 'reaplicar', 'manter', 'semDados'];
+const ORDEM_DAS_ACOES = ['substituir', 'avaliar', 'naoRenovar', 'reserva', 'reaplicar', 'manter', 'semDados'];
 function acaoPara(a, falta) {
   if (a.cdi === null) return 'semDados';
   const perto = falta !== null && falta <= DIAS_DE_AVISO;
   if (a.cdi > 99.5) return perto ? 'reaplicar' : 'manter';
   if (a.tipo === 'Tesouro Selic') return 'reserva';
-  return a.liquidez === true && !perto ? 'substituir' : 'naoRenovar';
+  if (a.liquidez !== true || perto) return 'naoRenovar';
+  // Vender IPCA+ ou Prefixado antes do vencimento pode dar perda: não se manda substituir.
+  return ['Tesouro IPCA+', 'Tesouro Prefixado'].includes(a.tipo) ? 'avaliar' : 'substituir';
 }
 
 // Avaliação técnica da carteira, a partir dos itens de porInstituicao.
-export function parecer(itens, hoje) {
+export function parecer(recebidos, hoje) {
+  // Em carência ainda não há resgate.
+  const itens = recebidos.map((a) => (a.carencia > hoje ? { ...a, liquidez: false } : a));
   const titulos = itens.map((item) => {
     const falta = item.vencimento ? diasCorridos(hoje, item.vencimento) : null;
     return { item, acao: acaoPara(item, falta), falta, ir: quedaDoIR(item, hoje) };
@@ -527,7 +533,9 @@ export function parecer(itens, hoje) {
   const soma = (lista, f) => lista.reduce((s, x) => s + (f(x) ?? 0), 0);
   const com = itens.filter((a) => a.cdi !== null);
   const aplicado = soma(com, (a) => a.aplicado), liquido = soma(com, (a) => a.liquido), acima = soma(com, (a) => a.acima);
-  const referenciaGanho = liquido - acima - aplicado;
+  // A porcentagem usa o mesmo líquido de cada título: com extrato antigo, o imposto é o daquela data.
+  const comparado = soma(com, (a) => a.liquidoComparado ?? a.liquido);
+  const referenciaGanho = comparado - acima - aplicado;
   const total = soma(itens, (a) => a.bruto ?? a.aplicado);
   const fracao = (lista) => (total ? soma(lista, (a) => a.bruto ?? a.aplicado) / total : 0);
   const vencendo = titulos.filter((t) => t.falta !== null && t.falta <= DIAS_DE_AVISO).map((t) => t.item);
@@ -536,7 +544,7 @@ export function parecer(itens, hoje) {
   const maior = [...emissores.values()].map((lista) => ({ nome: lista[0].emissor, fracao: fracao(lista) })).sort((x, y) => y.fracao - x.fracao)[0] ?? null;
   return { titulos, geral: {
     aplicado: centavos(aplicado), liquido: centavos(liquido), acima: centavos(acima),
-    cdi: referenciaGanho > 0 ? ((liquido - aplicado) / referenciaGanho) * 100 : null,
+    comparado: centavos(comparado), cdi: referenciaGanho > 0 ? ((comparado - aplicado) / referenciaGanho) * 100 : null,
     desde: com.map((a) => a.inicio).sort()[0] ?? null,
     diario: fracao(itens.filter((a) => a.liquidez === true)),
     vencendo: { quantos: vencendo.length, fracao: fracao(vencendo) },
@@ -544,7 +552,25 @@ export function parecer(itens, hoje) {
   } };
 }
 
-// Patrimônio bruto em cada fim de mês e hoje. Vale o extrato daquele mês; sem ele, a estimativa pela taxa.
+// Caminho em ritmo constante entre dois valores conhecidos: não cria subida nem queda que não houve.
+const entre = ([d0, v0], [d1, v1], data) => centavos(v0 * (v1 / v0) ** (d1 === d0 ? 1 : diasCorridos(d0, data) / diasCorridos(d0, d1)));
+
+// Bruto de um título em um fim de mês passado. "deHoje" é o que o topo mostra, se o título segue em aberto.
+function brutoPassado(t, data, hoje, indices, deHoje) {
+  const conhecidos = [...extratos(t)].filter(([dia]) => dia >= t.inicio && dia <= hoje).sort(([a], [b]) => a.localeCompare(b));
+  const antes = conhecidos.filter(([dia]) => dia <= data).at(-1);
+  // Vale o extrato daquele mês.
+  if (antes && antes[0].slice(0, 7) === data.slice(0, 7) && data < t.vencimento) return { bruto: antes[1], doExtrato: true };
+  const depois = conhecidos.find(([dia]) => dia > data) ?? (deHoje && (conhecidos.length || deHoje.fonte) ? [hoje, deHoje.bruto] : null);
+  const ate = menor(data, t.vencimento);
+  if (ate <= t.inicio) return { bruto: t.aplicado, doExtrato: false };
+  if (depois) return { bruto: entre(antes ?? [t.inicio, t.aplicado], depois, ate), doExtrato: false };
+  // Depois do último valor conhecido, cresce pela taxa a partir dele.
+  const base = antes ? { ...t, inicio: antes[0], aplicado: antes[1] } : t;
+  return { bruto: centavos(brutoEm(base, ate, indices)), doExtrato: false };
+}
+
+// Patrimônio bruto em cada fim de mês e hoje. Hoje segue exatamente a regra do total do topo.
 export function evolucaoPatrimonio(titulos, hoje, indices) {
   const primeiro = titulos.map((t) => t.inicio).sort()[0];
   if (!primeiro || primeiro >= hoje) return [];
@@ -555,23 +581,21 @@ export function evolucaoPatrimonio(titulos, hoje, indices) {
     if (ultimoDia >= hoje) break;
     datas.push(ultimoDia);
   }
-  datas.push(hoje);
-  return datas.map((data) => {
-    const vivos = titulos.filter((t) => t.inicio <= data && (data === hoje ? !encerrado(t, hoje)
-      : t.vencimento >= data && !(t.resgatado && t.resgatado <= data)));
-    let bruto = 0, doExtrato = 0;
-    for (const t of vivos) {
-      // Hoje vale o último extrato, como no total da tela; nos meses passados, só o extrato daquele mês.
-      const vistos = [...extratos(t)].filter(([dia]) => dia <= data && (data === hoje || dia.slice(0, 7) === data.slice(0, 7))).sort();
-      const [dia, valor] = vistos.at(-1) ?? [];
-      const [p] = posicoes([valor ? { ...t, valorExtrato: valor, dataExtrato: dia, quantidade: undefined } : { ...t, valorExtrato: undefined }],
-        data, indices, Boolean(valor) || data === hoje);
-      bruto += p.bruto;
-      if (valor) doExtrato += 1;
-    }
-    const aplicado = centavos(vivos.reduce((s, t) => s + t.aplicado, 0));
-    return { data, titulos: vivos.length, doExtrato, aplicado, bruto: centavos(bruto), ganho: centavos(bruto - aplicado) };
-  });
+  const abertos = titulos.filter((t) => t.inicio <= hoje && !encerrado(t, hoje));
+  const agora = posicoes(abertos, hoje, indices, true);
+  const mes = (data, valores) => {
+    const soma = (f) => centavos(valores.reduce((s, v) => s + f(v), 0));
+    const aplicado = soma((v) => v.aplicado), bruto = soma((v) => v.bruto);
+    return { data, titulos: valores.length, doExtrato: valores.filter((v) => v.doExtrato).length, aplicado, bruto, ganho: centavos(bruto - aplicado) };
+  };
+  const passados = datas.map((data) => mes(data, titulos
+    .filter((t) => t.inicio <= data && t.vencimento >= data && !(t.resgatado && t.resgatado <= data))
+    .map((t) => ({ aplicado: t.aplicado, ...brutoPassado(t, data, hoje, indices, agora[abertos.indexOf(t)]) }))));
+  const fontes = agora.map((p) => p.fonte).filter(Boolean);
+  const atual = mes(hoje, abertos.map((t, k) => ({ aplicado: t.aplicado, bruto: agora[k].bruto, doExtrato: agora[k].fonte?.origem === 'extrato' })));
+  // Valor de extrato ou preço velho: a data do mais antigo aparece na tela.
+  return [...passados, { ...atual, oficial: fontes.filter((f) => f.origem === 'preço oficial').length,
+    antigo: fontes.map((f) => f.data).filter((dia) => dadoVelho(dia, hoje)).sort()[0] ?? null }];
 }
 
 // Um grupo por instituição onde o dinheiro está, com os títulos e as somas.
@@ -588,14 +612,14 @@ export function porInstituicao(dados, indices, hoje) {
     const semData = v.origem === 'extrato sem data';
     return { semData, id: l.id, nome: l.nome ?? 'Sem nome', instituicao: l.instituicao ?? 'Não informada', emissor: l.emissor ?? null, tipo: l.tipo ?? null,
       indexador: l.indexador, taxa: l.taxa, adicional: l.adicional, inicio: l.inicio ?? null, vencimento: l.vencimento ?? null,
-      liquidez: l.liquidez, carencia: l.carencia, ...v, data, cdi: semData ? null : contraCDI(v.aplicado, liquido, l.inicio, data, indices),
+      liquidez: l.liquidez, carencia: l.carencia, ...v, data, liquidoComparado: liquido, cdi: semData ? null : contraCDI(v.aplicado, liquido, l.inicio, data, indices),
       acima: semData ? null : acimaDoCDI(v.aplicado, liquido, l.inicio, data, indices) };
   };
   const itens = [
     ...dados.abertas.map((l) => item(l, { aplicado: l.aplicado, bruto: l.hoje.bruto, imposto: centavos(l.hoje.ir + l.hoje.iof),
       custodia: l.hoje.custodia, liquido: l.hoje.liquido, data: l.hoje.fonte?.data, origem: l.hoje.fonte?.origem ?? 'estimativa' })),
-    ...dados.parciais.filter((l) => !l.encerrado).map((l) => item(l, { aplicado: l.aplicado, bruto: l.bruto, imposto: l.imposto,
-      custodia: l.custodia, liquido: l.liquido, data: l.dataExtrato, origem: l.fonte, incompleto: true })),
+    ...dados.parciais.map((l, indice) => [l, indice]).filter(([l]) => !l.encerrado).map(([l, indice]) => item(l, { aplicado: l.aplicado, bruto: l.bruto, imposto: l.imposto,
+      custodia: l.custodia, liquido: l.liquido, data: l.dataExtrato, origem: l.fonte, incompleto: true, indice })),
   ];
   const grupos = new Map();
   for (const i of itens) {
@@ -605,7 +629,7 @@ export function porInstituicao(dados, indices, hoje) {
   }
   const soma = (lista, campo) => centavos(lista.reduce((s, i) => s + (i[campo] ?? 0), 0));
   return [...grupos.values()].map((g) => ({ ...g, aplicado: soma(g.itens, 'aplicado'), bruto: soma(g.itens, 'bruto'),
-    liquido: soma(g.itens, 'liquido'), semLiquido: g.itens.filter((i) => i.liquido === null).length }))
+    liquido: soma(g.itens, 'liquido'), temAplicado: g.itens.some((i) => i.aplicado !== null), temBruto: g.itens.some((i) => i.bruto !== null), semLiquido: g.itens.filter((i) => i.liquido === null).length }))
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
@@ -685,7 +709,23 @@ const TIPOS = ['CDB', 'LCI', 'LCA', 'Tesouro Selic', 'Tesouro IPCA+', 'Tesouro P
 // Nomes dos campos como a pessoa os vê na tela.
 const CAMPOS = { id: 'identificação', nome: 'nome', instituicao: 'instituição', tipo: 'tipo', indexador: 'rendimento', aplicado: 'aplicado',
   taxa: 'taxa', adicional: 'taxa extra', inicio: 'data da aplicação', vencimento: 'vencimento', emissao: 'data de emissão', liquidez: 'resgate antecipado',
-  carencia: 'carência', historico: 'histórico dos extratos', valorExtrato: 'valor no extrato', dataExtrato: 'data do valor do extrato', quantidade: 'quantidade', resgatado: 'data do resgate' };
+  carencia: 'carência', historico: 'histórico dos extratos', valorExtrato: 'valor no extrato', dataExtrato: 'data do valor do extrato', quantidade: 'quantidade', resgatado: 'data do resgate',
+  emissor: 'emissor', codigo: 'código', extratoData: 'data do extrato', juros: 'juros semestrais' };
+
+const texto = (v) => typeof v === 'string' && v.length > 0;
+const positivo = (v) => Number.isFinite(v) && v > 0;
+const CONFERE_INCOMPLETO = {
+  nome: texto, instituicao: texto, emissor: texto, codigo: texto, tipo: (v) => TIPOS.includes(v), indexador: (v) => ['pre', 'cdi', 'selic', 'ipca'].includes(v),
+  aplicado: positivo, valorExtrato: positivo, quantidade: positivo, taxa: (v) => Number.isFinite(v) && v >= 0, adicional: Number.isFinite,
+  inicio: dataValida, vencimento: dataValida, emissao: dataValida, carencia: dataValida, dataExtrato: dataValida, extratoData: dataValida,
+  liquidez: (v) => typeof v === 'boolean', juros: (v) => typeof v === 'boolean',
+  historico: (v) => Array.isArray(v) && v.every((p) => dataValida(p?.data) && positivo(p.valor)),
+};
+// Título com dados faltando: pode faltar campo, mas o que veio tem de estar certo. Devolve o erro, ou null.
+export function erroIncompleto(t) {
+  const campo = Object.keys(CONFERE_INCOMPLETO).find((c) => t?.[c] !== undefined && !CONFERE_INCOMPLETO[c](t[c]));
+  return campo ? `confira o campo "${CAMPOS[campo] ?? campo}".` : null;
+}
 
 // Recusa uma cópia de segurança com dados errados, em vez de mostrar contas erradas.
 export function validarTitulos(titulos) {

@@ -1,6 +1,6 @@
 // Leitura e gravação dos títulos no aparelho, sem nada de tela.
 // Um título com problema não bloqueia os outros: fica à parte, sem ser apagado.
-import { validarTitulos } from './calculos.js';
+import { validarTitulos, erroIncompleto, naoSuportado } from './calculos.js';
 
 export const CHAVES = { titulos: 'painel.titulos', oferta: 'painel.oferta', separados: 'painel.separados' };
 export const SEM_GRAVAR = 'Não deu para gravar: o armazenamento deste aparelho está cheio ou bloqueado. Nada foi apagado.';
@@ -32,7 +32,11 @@ const lista = (cru) => {
   try { const v = JSON.parse(cru); return Array.isArray(v) ? v : [v]; } catch { return [cru]; }
 };
 
-const comErro = (titulos) => titulos.map((titulo) => ({ titulo, erro: erroDe(titulo) ?? 'identificação repetida' }));
+// "incompleto": só faltam dados. Com campo estragado, é um título com problema.
+const comErro = (titulos) => titulos.map((titulo) => {
+  const estragado = titulo?.incompleto ? erroIncompleto(titulo) : null;
+  return { titulo, erro: estragado ?? erroDe(titulo) ?? 'identificação repetida', incompleto: Boolean(titulo?.incompleto) && !estragado };
+});
 
 // estado: "bloqueado" (o navegador não deixa ler), "vazio", "ok" ou "ruim" (há algo, mas nada se aproveita).
 export function abrir(loja) {
@@ -71,7 +75,7 @@ export function gravar(loja, antes, { titulos = antes.titulos, separados = antes
 
 // Tira só os registros com dados faltando; devolve quantos saíram.
 export function apagarIncompletos(loja, antes) {
-  const ficam = antes.separados.map((s) => s.titulo).filter((t) => !t?.incompleto);
+  const ficam = antes.separados.filter((s) => !s.incompleto).map((s) => s.titulo);
   const saem = antes.separados.length - ficam.length;
   if (saem) gravar(loja, antes, { separados: ficam });
   return saem;
@@ -118,6 +122,28 @@ export function corrigirSeparado(antes, k, novo) {
   return { titulos: [...antes.titulos, certo], separados: antes.separados.filter((_, i) => i !== k).map((s) => s.titulo) };
 }
 
+// Correção de um título completo em aberto. Campo com valor undefined é apagado.
+export function corrigirTitulo(antes, id, campos) {
+  const velho = antes.titulos.find((t) => t.id === id);
+  if (!velho) throw new Error('Este título não está mais guardado.');
+  const { juros, ...resto } = campos;
+  const novo = Object.fromEntries(Object.entries({ ...velho, ...resto }).filter(([, v]) => v !== undefined));
+  if (!['cdi', 'selic'].includes(novo.indexador)) delete novo.adicional;
+  if (novo.valorExtrato === undefined) delete novo.dataExtrato;
+  // O valor ou a data do extrato foi corrigido: o ponto errado sai do histórico.
+  if (novo.historico && (novo.valorExtrato !== velho.valorExtrato || novo.dataExtrato !== velho.dataExtrato)) {
+    novo.historico = novo.historico.filter((p) => p.data !== velho.dataExtrato);
+  }
+  const perguntar = ['Tesouro IPCA+', 'Tesouro Prefixado'];
+  if (juros === true || (perguntar.includes(novo.tipo) && !perguntar.includes(velho.tipo) && juros !== false)) {
+    throw new Error(juros ? 'O painel não calcula Tesouro com juros semestrais.' : 'Diga se paga juros semestrais.');
+  }
+  const motivo = naoSuportado(novo);
+  if (motivo) throw new Error(`Não dá para salvar: ${motivo}.`);
+  validarTitulos([novo]);
+  return { titulos: antes.titulos.map((t) => (t === velho ? novo : t)) };
+}
+
 // Aceita a cópia de segurança e também o arquivo "o que está guardado".
 export function lerCopia(copia) {
   // Arquivo de importação não é cópia: restaurá-lo apagaria os títulos e a oferta.
@@ -132,5 +158,10 @@ export function lerCopia(copia) {
   const separados = juntar(aParte, ruins);
   // Só separa o que parece um título; qualquer outra coisa é recusada.
   if (separados.some((t) => typeof t?.nome !== 'string' || !t.nome)) validarTitulos(separados);
-  return { titulos: bons, separados };
+  // Incompleto com campo estragado volta como título com problema.
+  return { titulos: bons, separados: separados.map((t) => {
+    if (!t.incompleto || !erroIncompleto(t)) return t;
+    const { incompleto, ...problema } = t;
+    return problema;
+  }) };
 }

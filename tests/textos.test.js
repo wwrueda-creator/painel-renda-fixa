@@ -10,8 +10,8 @@ test('32: singular e plural nos prazos e nos pontos', () => {
   assert.equal(prazo({ situacao: 'em dia', dias: 1 }), 'falta 1 dia');
   assert.equal(prazo({ situacao: 'em dia', dias: 40 }), 'faltam 40 dias');
   assert.equal(prazo({ situacao: 'vencido', dias: -3 }), 'vencido');
-  assert.equal(pontosAbaixo(1.5), '1,5 ponto abaixo do 1º');
-  assert.equal(pontosAbaixo(2.5), '2,5 pontos abaixo do 1º');
+  assert.equal(pontosAbaixo(1.5), '1,5 ponto abaixo do maior');
+  assert.equal(pontosAbaixo(2.5), '2,5 pontos abaixo do maior');
 });
 
 test('2: antes e depois de uma atualização, só o que mudou', () => {
