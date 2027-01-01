@@ -477,13 +477,27 @@ export function contraCDI(aplicado, liquido, inicio, data, indices) {
   return ganho > 0 ? ((liquido / aplicado - 1) / ganho) * 100 : null;
 }
 
+// A linha do título (rendimento líquido acumulado) vista como porcentagem do CDI em cada data.
+export const evolucaoCDI = (pontos, aplicado, inicio, indices) => pontos
+  .map(([data, v]) => [data, contraCDI(aplicado, aplicado * (1 + v / 100), inicio, data, indices)])
+  .filter(([, v]) => v !== null);
+
+// Em reais: líquido do título menos o que a referência teria deixado.
+export function acimaDoCDI(aplicado, liquido, inicio, data, indices) {
+  if (!inicio || liquido === null || !aplicado) return null;
+  const ref = referencia(inicio);
+  const r = resultado({ tipo: 'CDB', aplicado: ref.aplicado, bruto: brutoEm(ref, data, indices), inicio, data });
+  return liquido - aplicado * (r.liquido / ref.aplicado);
+}
+
 // Um grupo por instituição onde o dinheiro está, com os títulos e as somas.
 export function porInstituicao(dados, indices, hoje) {
   const item = (l, v) => {
     const data = v.data && v.data < hoje ? v.data : hoje;
-    return { nome: l.nome ?? 'Sem nome', instituicao: l.instituicao ?? 'Não informada', emissor: l.emissor ?? null, tipo: l.tipo ?? null,
+    return { id: l.id, nome: l.nome ?? 'Sem nome', instituicao: l.instituicao ?? 'Não informada', emissor: l.emissor ?? null, tipo: l.tipo ?? null,
       indexador: l.indexador, taxa: l.taxa, adicional: l.adicional, inicio: l.inicio ?? null, vencimento: l.vencimento ?? null,
-      liquidez: l.liquidez, carencia: l.carencia, ...v, data, cdi: contraCDI(v.aplicado, v.liquido, l.inicio, data, indices) };
+      liquidez: l.liquidez, carencia: l.carencia, ...v, data, cdi: contraCDI(v.aplicado, v.liquido, l.inicio, data, indices),
+      acima: acimaDoCDI(v.aplicado, v.liquido, l.inicio, data, indices) };
   };
   const itens = [
     ...dados.abertas.map((l) => item(l, { aplicado: l.aplicado, bruto: l.hoje.bruto, imposto: centavos(l.hoje.ir + l.hoje.iof),

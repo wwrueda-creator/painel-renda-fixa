@@ -1,7 +1,7 @@
 // Dados FALSOS. Cartões por instituição, comparação com o CDI e histórico dos extratos.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { carteira, contraCDI, serie, serieCDI, porInstituicao, brutoEm, resultado } from '../calculos.js';
+import { carteira, contraCDI, serie, serieCDI, porInstituicao, brutoEm, resultado, evolucaoCDI, acimaDoCDI } from '../calculos.js';
 import { lerImportacao, mesclar, completarComGuardado } from '../importacao.js';
 
 const indices = { cdi: 0.1, selic: 0.1, ipca: 0.04, data: '2026-12-30', ipcaData: '2026-11-01' };
@@ -81,4 +81,25 @@ test('mês seguinte sem a data: aproveita a que a pessoa já preencheu, sem dupl
   for (const lista of [[guardado, { ...guardado, id: 't2' }], [{ ...guardado, aplicado: 999 }], [{ ...guardado, vencimento: '2029-01-02' }]]) {
     assert.equal(completarComGuardado(linha, lista).inicio, undefined);
   }
+});
+
+test('evolução contra o CDI: porcentagem em cada data, sem os primeiros dias', () => {
+  const t = { id: 't1', ...base };
+  const linha = evolucaoCDI(serie(t, hoje, indices), 1000, base.inicio, indices);
+  assert.ok(linha.every(([data]) => data >= '2026-02-01'));
+  assert.equal(linha.at(-1)[0], hoje);
+  assert.ok(linha.every(([, v]) => Math.abs(v - 100) < 0.6), 'um CDB de 100% do CDI fica nos 100%');
+});
+
+test('em reais: quanto o título fez a mais ou a menos que o CDI', () => {
+  const bruto = brutoEm(base, hoje, indices);
+  const { liquido } = resultado({ tipo: 'CDB', aplicado: 1000, bruto, inicio: base.inicio, data: hoje });
+  assert.ok(Math.abs(acimaDoCDI(1000, liquido, base.inicio, hoje, indices)) < 0.05);
+  assert.equal(Math.round((acimaDoCDI(1000, liquido + 10, base.inicio, hoje, indices)) * 100), 1000);
+  assert.equal(acimaDoCDI(1000, null, base.inicio, hoje, indices), null);
+});
+
+test('cada item leva o id do título, para dois lotes iguais não dividirem a mesma linha', () => {
+  const d = carteira([{ id: 't1', ...base }, { id: 't2', ...base, taxa: 1.2 }], hoje, indices);
+  assert.deepEqual(porInstituicao(d, indices, hoje)[0].itens.map((i) => i.id).sort(), ['t1', 't2']);
 });

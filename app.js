@@ -4,7 +4,7 @@ import { REGRAS } from './regras.js';
 import { CARTEIRA_FICTICIA } from './carteira-ficticia.js';
 import { TIPOS, lerImportacao, faltando, avisosImportacao, mesclar, perguntaJuros, deFora, igualGuardado, guardarIncompleto, ordenarPorData, jaCompletado, completarComGuardado } from './importacao.js';
 import { CHAVES, SEM_GRAVAR, abrir, gravar, juntar, corrigirSeparado, lerCopia, restaurar, posicaoSeparado, paraSalvarIlegivel } from './armazenamento.js';
-import { prazo, pontosAbaixo, mudancas, separar, resumoFGC, pedidoParaCopiar } from './textos.js';
+import { prazo, pontosAbaixo, mudancas, resumoFGC, pedidoParaCopiar } from './textos.js';
 
 const tela = document.getElementById('tela');
 const CORES = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23'];
@@ -288,85 +288,72 @@ ${g.semLiquido ? `<p class="leg atencao">${g.semLiquido} título(s) sem líquido
 <h3>Rendimento contra o CDI</h3>${barrasCDI(g.itens)}
 <h3>Títulos</h3>${g.itens.map(detalhesDoTitulo).join('')}</article>`).join('')}</div>`;
 
+const valeComparar = (itens) => {
+  const abaixo = itens.filter((a) => a.cdi !== null && a.cdi <= 99.5);
+  return `<p>${abaixo.length ? `<b class="atencao">Vale comparar com uma oferta:</b> ${abaixo.map((a) => `${a.n}. ${esc(a.nome)}`).join('; ')}. Antes de trocar, veja o imposto, o resgate permitido e o prazo em <a href="#comparacao">Comparação</a>.` : 'Nenhum título com dados completos está abaixo do CDI.'}</p>`;
+};
 const ranking = (grupos) => {
   const itens = grupos.flatMap((g) => g.itens);
   if (!itens.length) return '';
-  const abaixo = itens.filter((a) => a.cdi !== null && a.cdi <= 99.5);
-  return `<article class="card"><h2>Do melhor ao pior, contra o CDI</h2>${barrasCDI(itens, true)}${LEGENDA_CDI}
-<p>${abaixo.length ? `<b class="atencao">Vale comparar com uma oferta:</b> ${abaixo.map((a) => `${a.n}. ${esc(a.nome)}`).join('; ')}. Antes de trocar, veja o imposto, o resgate permitido e o prazo em <a href="#comparacao">Comparação</a>.` : 'Nenhum título com dados completos está abaixo do CDI.'}</p></article>`;
+  return `<article class="card"><h2>Do melhor ao pior, contra o CDI</h2>${barrasCDI(itens, true)}${LEGENDA_CDI}${valeComparar(itens)}</article>`;
 };
 
-// ---------- Gráfico de linhas ----------
-let series = [], inicioMaisAntigo = null;
-function cartaoLinhas(grupos) {
-  const fora = [];
-  series = [];
-  for (const a of grupos.flatMap((g) => g.itens)) {
-    const t = titulos.find((o) => dados.abertas.some((l) => l.id === o.id) && o.nome === a.nome && o.inicio === a.inicio && o.aplicado === a.aplicado
-      && (o.instituicao ?? 'Não informada') === a.instituicao && !series.some((x) => x.id === o.id));
-    const parcial = !t && abertosParciais().find((p) => (p.nome ?? 'Sem nome') === a.nome && (p.inicio ?? null) === a.inicio && p.aplicado === a.aplicado);
-    const pontos = t ? c.serie(t, hoje, indices, titulos) : parcial ? c.linhaParcial(parcial, hoje, indices) : null;
-    if (pontos && pontos.length > 1) series.push({ ...a, id: t?.id, pontos, marcas: t ? [...(t.historico ?? []).map((p) => p.data), t.dataExtrato] : [] });
-    else fora.push(`<li><b>${a.n}. ${esc(a.nome)}</b> (${esc(a.instituicao)}): ${semComparar(a)}</li>`);
-  }
-  const deFora = fora.length ? `<p class="atencao">Fora do gráfico:</p><ul class="leg">${fora.join('')}</ul><p class="leg">A linha começa na data da aplicação. <a href="#carteira">Completar na Carteira</a>.</p>` : '';
-  if (!series.length) return deFora ? `<article class="card"><h2>Evolução de cada ativo contra o CDI (líquido acumulado, %)</h2>${deFora}</article>` : '';
-  inicioMaisAntigo = series.map((s) => s.pontos[0][0]).sort()[0];
-  return `<article class="card lin"><h2>Evolução de cada ativo contra o CDI (líquido acumulado, %)</h2><div class="plot"></div><div class="tip" hidden></div><div class="chaves">${series.map((s, k) => `<button data-k="${k}" aria-pressed="false"><svg width="30" height="10"><line x1="1" y1="5" x2="29" y2="5" stroke="${s.cor}" stroke-width="3" stroke-dasharray="${s.traco}"/></svg>${marca(s)}<span>${esc(s.nome)}<small>${esc(s.instituicao)}</small></span><b>${P(s.pontos.at(-1)[1])}</b></button>`).join('')}</div>
-<p class="leg"><b>Linha branca grossa = CDI</b> (um CDB de 100% do CDI, já sem imposto). <b>Toque num título</b> para ver o CDI desde a data dele: comparação justa. Os pontos marcados são valores dos seus extratos; entre eles a linha é estimada.</p>${deFora}</article>`;
+// ---------- Um gráfico para cada ativo ----------
+// Linha do título no tempo, em % do CDI. Vazia quando faltam dados.
+function linhaDoAtivo(a) {
+  const t = a.incompleto ? undefined : titulos.find((o) => o.id === a.id);
+  const p = !t && abertosParciais().find((o) => (o.nome ?? 'Sem nome') === a.nome && (o.inicio ?? null) === a.inicio && o.aplicado === a.aplicado);
+  const pontos = t ? c.serie(t, hoje, indices, titulos) : p ? c.linhaParcial(p, hoje, indices) : null;
+  return { pontos: pontos ? c.evolucaoCDI(pontos, a.aplicado, a.inicio, indices) : [], marcas: t ? [...(t.historico ?? []).map((x) => x.data), t.dataExtrato] : [] };
 }
 
-function desenhaLinhas() {
-  const card = tela.querySelector('.lin');
-  const box = card?.querySelector('.plot');
-  if (!box?.clientWidth) return;
-  const W = box.clientWidth, H = W < 500 ? 300 : 380, L = 38, Rd = 24, TP = 10, B = 26;
+// Todos os quadros usam a mesma escala e o mesmo período: dá para comparar batendo o olho.
+function quadro(a, linha, escala) {
+  const { posicao } = linha;
+  const W = 300, H = 110, L = 34, Rd = 8, TP = 8, B = 18;
   const T = (d) => Date.parse(d);
-  const foco = card.dataset.foco;
-  // O CDI começa junto com o título tocado; sem nenhum, com o mais antigo.
-  const cdi = c.serieCDI(foco === undefined ? inicioMaisAntigo : series[foco].pontos[0][0], hoje, indices);
-  const valores = [...series.map((s) => s.pontos), cdi].flatMap((pontos) => pontos.map((p) => p[1]));
-  const MIN = Math.floor(Math.min(0, ...valores) / 5) * 5, MAX = Math.ceil(Math.max(1, ...valores) / 5) * 5;
-  const X0 = Math.min(...series.map((s) => T(s.pontos[0][0]))), X1 = Math.max(...series.map((s) => T(s.pontos.at(-1)[0])));
-  const x = (t) => L + ((t - X0) / (X1 - X0 || 1)) * (W - L - Rd);
-  const y = (v) => TP + (1 - (v - MIN) / (MAX - MIN)) * (H - TP - B);
-  let g = '';
-  for (let v = MIN; v <= MAX; v += 5) g += `<line class="gr" x1="${L}" x2="${W - Rd}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}%</text>`;
-  const rotulo = (t) => new Date(t).toLocaleDateString('pt-BR', { month: '2-digit', year: '2-digit', timeZone: 'UTC' });
-  [[X0, 'start'], [(X0 + X1) / 2, 'middle'], [X1, 'end']].forEach(([t, a]) => { g += `<text x="${x(t)}" y="${H - 6}" text-anchor="${a}">${rotulo(t)}</text>`; });
-  const caminho = (pontos) => pontos.map((p) => `${x(T(p[0]))},${y(p[1])}`).join(' ');
-  const alturas = separar([...series.map((s) => y(s.pontos.at(-1)[1])), y(cdi.at(-1)[1])], 14, H - B);
-  g += `<polyline fill="none" stroke="var(--tx)" stroke-width="4" stroke-linejoin="round" opacity=".85" points="${caminho(cdi)}"/><text class="fim" x="${x(T(cdi.at(-1)[0])) + 7}" y="${alturas.at(-1) + 4}">C</text>`;
-  series.forEach((s, k) => {
-    const opaco = foco === undefined || Number(foco) === k ? 1 : 0.15;
-    const ultimo = s.pontos.at(-1);
-    g += `<g opacity="${opaco}"><polyline fill="none" stroke="${s.cor}" stroke-width="2" stroke-linejoin="round" stroke-dasharray="${s.traco}" points="${caminho(s.pontos)}"/>${s.pontos.filter((p) => p === ultimo || s.marcas.includes(p[0])).map((p) => `<circle r="4" fill="${s.cor}" cx="${x(T(p[0]))}" cy="${y(p[1])}"/>`).join('')}<text class="fim" x="${x(T(ultimo[0])) + 7}" y="${alturas[k] + 4}">${s.n}</text></g>`;
-  });
-  const resumo = [...series.map((s) => `${s.n}: ${s.nome}, ${P(s.pontos.at(-1)[1])}`), `CDI: ${P(cdi.at(-1)[1])}`].join('; ');
-  box.innerHTML = `<svg width="${W}" height="${H}" role="img" aria-label="${esc(`Rendimento líquido acumulado estimado. ${resumo}`)}">${g}<line class="cur" y1="${TP}" y2="${H - B}" visibility="hidden"/></svg>`;
-  const tip = card.querySelector('.tip'), cur = box.querySelector('.cur');
-  const datas = [...new Set([...series.map((s) => s.pontos), cdi].flatMap((pontos) => pontos.slice(1).map((p) => p[0])))];
-  const mostra = (e) => {
-    const t = X0 + ((e.clientX - box.getBoundingClientRect().left - L) / (W - L - Rd)) * (X1 - X0);
-    const d = datas.reduce((a, b) => (Math.abs(T(b) - t) < Math.abs(T(a) - t) ? b : a));
-    cur.setAttribute('x1', x(T(d))); cur.setAttribute('x2', x(T(d))); cur.setAttribute('visibility', 'visible');
-    const v = [...series.filter((s, k) => foco === undefined || Number(foco) === k), { n: 'C', nome: 'CDI', cor: 'var(--tx)', pontos: cdi }]
-      .map((s) => [s, s.pontos.find((p) => p[0] === d)]).filter((a) => a[1]).sort((a, b) => b[1][1] - a[1][1]);
-    tip.innerHTML = `<b>${D(d)}</b>${v.map(([s, p]) => `<div><i style="background:${s.cor}"></i>${s.n}. ${esc(s.nome)}<strong>${P(p[1])}</strong></div>`).join('')}`;
-    tip.hidden = false;
-    tip.style.left = `${x(T(d)) > W / 2 ? box.offsetLeft + 8 + L : box.offsetLeft + W - tip.offsetWidth - 8}px`;
-    tip.style.top = `${box.offsetTop + 4}px`;
-  };
-  box.onpointermove = mostra;
-  box.onpointerdown = mostra;
-  box.onpointerleave = (e) => { if (e.pointerType === 'mouse') fecharBalao(); };
+  const x = (d) => L + ((T(d) - escala.x0) / (escala.x1 - escala.x0 || 1)) * (W - L - Rd);
+  const y = (v) => TP + (1 - (v - escala.min) / (escala.max - escala.min)) * (H - TP - B);
+  const s = situacaoCDI(a.cdi);
+  const cor = { up: 'var(--up)', down: 'var(--down)', '': 'var(--ac)' }[s.classe];
+  const caminho = linha.pontos.map(([d, v]) => `${x(d)},${y(v)}`).join(' ');
+  const ultimo = linha.pontos.at(-1);
+  const mes = (t) => new Date(t).toLocaleDateString('pt-BR', { month: '2-digit', year: '2-digit', timeZone: 'UTC' });
+  const area = linha.pontos.length > 1 ? `<polygon fill="${cor}" opacity=".22" points="${x(linha.pontos[0][0])},${y(100)} ${caminho} ${x(ultimo[0])},${y(100)}"/>` : '';
+  const salto = linha.marcas.includes(ultimo[0]) && Math.abs(ultimo[1] - (linha.pontos.at(-2)?.[1] ?? ultimo[1])) > 2;
+  const patrimonio = `<small>Aplicado ${R(a.aplicado)} em ${D(a.inicio)} → líquido hoje ${R(a.liquido)}</small>`;
+  const resumo = `${a.nome}: ${inteiro(a.cdi)} do CDI, ${a.acima >= 0 ? 'R$ a mais' : 'R$ a menos'} ${R(Math.abs(a.acima))}`;
+  return `<li class="quadro"><div class="rot"><b class="pos">${posicao}º</b><span class="nome"><b>${esc(a.nome)}</b><small>${esc(a.instituicao)}</small></span><strong class="${s.classe}">${inteiro(a.cdi)}</strong></div>
+<p class="${s.classe}">${a.acima >= 0 ? '+' : '−'}${R(Math.abs(a.acima))} em relação ao CDI</p>
+<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(resumo)}">${area}<line class="ref" x1="${L}" x2="${W - Rd}" y1="${y(100)}" y2="${y(100)}"/><text x="${L - 4}" y="${y(100) + 4}" text-anchor="end">CDI</text>
+<polyline fill="none" stroke="${cor}" stroke-width="2.5" stroke-linejoin="round" points="${caminho}"/>${linha.pontos.filter((p) => p === ultimo || linha.marcas.includes(p[0])).map(([d, v]) => `<circle r="4" fill="${cor}" cx="${x(d)}" cy="${y(v)}"/>`).join('')}
+<text x="${L}" y="${H - 4}">${mes(escala.x0)}</text><text x="${W - Rd}" y="${H - 4}" text-anchor="end">${mes(escala.x1)}</text></svg>${patrimonio}${salto ? '<small class="salto">O salto no fim é a diferença entre a estimativa e o valor do extrato, não uma perda ou ganho de um dia só.</small>' : ''}</li>`;
 }
 
-function fecharBalao() {
-  const tip = tela.querySelector('.tip');
-  if (!tip) return;
-  tip.hidden = true;
-  tela.querySelector('.cur')?.setAttribute('visibility', 'hidden');
+function evolucao(grupos) {
+  const itens = grupos.flatMap((g) => g.itens);
+  if (!itens.length) return '';
+  const linhas = itens.map((a) => ({ a, ...(a.cdi === null ? { pontos: [] } : linhaDoAtivo(a)) }));
+  const com = linhas.filter((l) => l.pontos.length).sort((p, q) => q.a.cdi - p.a.cdi);
+  const fora = linhas.filter((l) => !l.pontos.length);
+  const deFora = fora.length ? `<p class="atencao">Sem gráfico:</p><ul class="leg">${fora.map(({ a }) => `<li><b>${a.n}. ${esc(a.nome)}</b> (${esc(a.instituicao)}): ${semComparar(a)}</li>`).join('')}</ul><p class="leg"><a href="#carteira">Completar na Carteira</a>.</p>` : '';
+  let quadros = '';
+  if (com.length) {
+    const valores = com.flatMap((l) => l.pontos.map((p) => p[1]));
+    const escala = { min: Math.floor((Math.min(100, ...valores) - 1) / 5) * 5, max: Math.ceil((Math.max(100, ...valores) + 1) / 5) * 5,
+      x0: Math.min(...com.map((l) => Date.parse(l.pontos[0][0]))), x1: Math.max(...com.map((l) => Date.parse(l.pontos.at(-1)[0]))) };
+    com.forEach((l, k) => { l.posicao = k + 1; });
+    const grupo = (titulo, classe, filtro) => {
+      const deste = com.filter((l) => filtro(l.a.cdi));
+      return deste.length ? `<h3 class="${classe}">${titulo} (${deste.length})</h3><ol class="quadros">${deste.map((l) => quadro(l.a, l, escala)).join('')}</ol>` : '';
+    };
+    quadros = `<p class="leg">A linha tracejada é o CDI: um CDB de 100% do CDI, já sem imposto. <b>Acima dela, o título rende mais; abaixo, rende menos.</b> Os quadros vão do 1º (melhor) ao último e usam a mesma escala (${escala.min}% a ${escala.max}%), para comparar entre eles.</p>
+${grupo('▲ Rendem mais que o CDI: candidatos a reforçar', 'up', (v) => v >= 100.5)}
+${grupo('= Empatam com o CDI', '', (v) => v > 99.5 && v < 100.5)}
+${grupo('▼ Rendem menos que o CDI: avaliar substituição', 'down', (v) => v <= 99.5)}
+<p class="leg">Os pontos são valores dos seus extratos; entre eles a linha é estimada. É o rendimento até hoje, não uma promessa: antes de reforçar ou trocar, veja em <a href="#comparacao">Comparação</a> o que o banco oferece agora, o imposto, o prazo e o limite do FGC.</p>`;
+  }
+  return `<article class="card"><h2>Evolução de cada ativo contra o CDI</h2>${quadros}${deFora}</article>`;
 }
 
 // ---------- Conferência da importação ----------
@@ -568,7 +555,8 @@ const TELAS = {
     const grupos = ativos();
     return `${cabecalho('Resumo')}
 ${resumoRapido()}
-${semAbertos() || `<div class="topo">
+${semAbertos() || `${evolucao(grupos)}
+<div class="topo">
 <article class="card"><h2>Quanto ganhei · líquido estimado se resgatar hoje</h2>${totalInvestido()}${t.aplicado ? `<div class="xl${R(t.liquido).length > 15 ? ' longo' : ''}">${R(t.liquido)}</div><p>${delta(t.liquido - t.aplicado)} sobre ${R(t.aplicado)} aplicados${dados.foraDoTotal.quantos ? ' (só os títulos com cálculo)' : ''}</p>` : '<div class="xl">—</div><p>Nenhum título tem dados para calcular o líquido.</p>'}${foraDoNumero()}
 <div class="comp"><div><small>Bruto</small><b>${R(t.bruto)}</b></div><div><small>Imposto</small><b>${R(t.imposto)}</b></div><div><small>Custódia</small><b>${R(t.custodia)}</b></div><div><small>No vencimento (estimativa)${abertosParciais().some((l) => l.noVencimento === null) ? ', sem os de dados faltando' : ''}</small><b>${dados.abertas.length || abertosParciais().some((l) => l.noVencimento !== null) ? R(t.noVencimento) : '—'}</b></div></div></article>
 <article class="card troca"><h2>Devo trocar algum?</h2>${cartaoTroca()}</article>
@@ -578,8 +566,6 @@ ${avisoEncerrados()}
 ${avisosDosTitulos()}
 ${alertaFGC()}
 ${cartoesPorInstituicao(grupos)}
-${cartaoLinhas(grupos)}
-${ranking(grupos)}
 <article class="card"><h2>Carteira</h2>${tabela()}</article>
 ${graficoPontos()}`}`;
   },
@@ -791,18 +777,9 @@ function mostrar() {
   recalcular();
   tela.innerHTML = bloqueado ? telaBloqueada() : ilegivel ? telaIlegivel() : TELAS[nome]() + GLOSSARIO() + regras();
   document.querySelectorAll('nav a').forEach((a) => a.toggleAttribute('aria-current', a.hash === `#${nome}`));
-  desenhaLinhas();
 }
 
 tela.addEventListener('click', (e) => {
-  const chave = e.target.closest('[data-k]');
-  if (chave) {
-    const card = chave.closest('.lin');
-    const ligado = card.dataset.foco === chave.dataset.k;
-    if (ligado) delete card.dataset.foco; else card.dataset.foco = chave.dataset.k;
-    card.querySelectorAll('[data-k]').forEach((b) => b.setAttribute('aria-pressed', !ligado && b === chave));
-    desenhaLinhas();
-  }
   if (e.target.dataset.completar !== undefined) { e.preventDefault(); if (location.hash !== '#carteira') location.hash = 'carteira'; else document.getElementById('completar')?.scrollIntoView(); }
   for (const acao of ['resgatar', 'desfazer', 'excluir']) if (e.target.dataset[acao]) mudarTitulo(e.target.dataset[acao], acao);
   if (e.target.id === 'salvar') salvarCopia();
@@ -840,11 +817,6 @@ tela.addEventListener('submit', (e) => {
 });
 
 addEventListener('hashchange', () => { mostrar(); scrollTo(0, 0); });
-let largura = innerWidth;
-addEventListener('resize', () => { if (innerWidth !== largura) { largura = innerWidth; desenhaLinhas(); } });
-// O balão do gráfico fecha ao tocar fora dele (no iPhone não existe "tirar o mouse").
-document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.plot')) fecharBalao(); });
-
 async function buscarDados() {
   // Arquivo ausente, cortado ou sem os campos conta como "não veio".
   const completo = (d) => c.dataValida(d?.data) && (typeof d.titulos === 'object' && d.titulos !== null
