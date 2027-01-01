@@ -308,23 +308,35 @@ function linhaDoAtivo(a) {
 }
 
 // Um ativo ao lado do outro: a barra sai da linha do CDI, para cima ou para baixo.
+const COR_SITUACAO = { up: 'var(--up)', down: 'var(--down)', '': 'var(--ac)' };
 function colunas(com) {
-  const W = 320, H = 220, L = 30, TP = 18, B = 24;
+  const W = 340, H = 260, L = 34, TP = 30, B = 34;
   const v = com.map((l) => l.a.cdi);
   const min = Math.floor((Math.min(100, ...v) - 4) / 5) * 5, max = Math.ceil((Math.max(100, ...v) + 4) / 5) * 5;
   const y = (n) => TP + (1 - (n - min) / (max - min)) * (H - TP - B);
-  const passo = (W - L) / Math.max(com.length, 6), larg = Math.min(passo - 5, 30);
+  const passo = (W - L) / Math.max(com.length, 6), larg = Math.min(passo - 6, 30);
+  const salto = Math.max(5, Math.ceil((max - min) / 30) * 5);
+  let grade = '';
+  for (let n = Math.ceil(min / salto) * salto; n <= max; n += salto) {
+    if (n !== 100) grade += `<line class="grade-y" x1="${L}" x2="${W}" y1="${y(n)}" y2="${y(n)}"/><text x="${L - 5}" y="${y(n) + 3}" text-anchor="end">${n}%</text>`;
+  }
   const barras = com.map(({ a }, k) => {
-    const x = L + k * passo + (passo - larg) / 2, sobe = a.cdi >= 100;
-    const alto = Math.max(Math.abs(y(a.cdi) - y(100)), 1.5);
-    const cor = { up: 'var(--up)', down: 'var(--down)', '': 'var(--ac)' }[situacaoCDI(a.cdi).classe];
-    return `<rect x="${x}" y="${sobe ? y(100) - alto : y(100)}" width="${larg}" height="${alto}" rx="2" fill="${cor}"/>
-<text class="v" x="${x + larg / 2}" y="${sobe ? y(100) - alto - 4 : y(100) + alto + 11}" text-anchor="middle">${Math.round(a.cdi)}</text><text x="${x + larg / 2}" y="${H - 6}" text-anchor="middle">${k + 1}º</text>`;
+    const x = L + k * passo + (passo - larg) / 2, meio = x + larg / 2, sobe = a.cdi >= 100;
+    const alto = Math.max(Math.abs(y(a.cdi) - y(100)), 2), r = Math.min(5, alto, larg / 2), d = sobe ? -1 : 1, base = y(100), ponta = base + d * alto;
+    const cor = COR_SITUACAO[situacaoCDI(a.cdi).classe];
+    // Canto arredondado só na ponta; a base encosta reta na linha do CDI.
+    return `<g class="coluna" data-col="${k}"><title>${esc(a.nome)}: ${inteiro(a.cdi)} do CDI</title><rect class="alvo" x="${L + k * passo}" y="0" width="${passo}" height="${H}"/>
+<path fill="${cor}" d="M${x} ${base}V${ponta - d * r}Q${x} ${ponta} ${x + r} ${ponta}H${x + larg - r}Q${x + larg} ${ponta} ${x + larg} ${ponta - d * r}V${base}Z"/>
+<text class="v" x="${meio}" y="${sobe ? ponta - 5 : ponta + 12}" text-anchor="middle">${Math.round(a.cdi)}${passo < 32 ? '' : '%'}</text>
+<circle cx="${meio}" cy="${H - 12}" r="${Math.min(11, passo / 2 - 1)}" fill="none" stroke="${cor}" stroke-width="1.5"/><text class="n" x="${meio}" y="${H - 8.5}" text-anchor="middle">${k + 1}</text></g>`;
   }).join('');
-  return `<figure class="colunas"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(com.map(({ a }) => `${a.nome}: ${inteiro(a.cdi)} do CDI`).join('; '))}">${barras}
-<line class="ref" x1="${L}" x2="${W}" y1="${y(100)}" y2="${y(100)}"/><text x="${L - 4}" y="${y(100) + 4}" text-anchor="end">CDI</text></svg>
-<figcaption class="leg">Números sobre as barras: % do CDI. A linha tracejada é o CDI (100%).</figcaption>
-<ol class="nomes">${com.map(({ a }, k) => `<li><b>${k + 1}º</b> ${esc(a.nome)} <small>${esc(a.instituicao)}</small></li>`).join('')}</ol></figure>`;
+  const reais = (a) => `${a.acima >= 0 ? '+' : '−'}${R(Math.abs(a.acima))}`;
+  return `<figure class="colunas"><figcaption><b>Quem rende mais e quem rende menos que o CDI</b>
+<span class="chave"><i style="background:var(--up)"></i>acima do CDI</span><span class="chave"><i style="background:var(--ac)"></i>igual</span><span class="chave"><i style="background:var(--down)"></i>abaixo</span></figcaption>
+<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(com.map(({ a }) => `${a.nome}: ${inteiro(a.cdi)} do CDI`).join('; '))}">${grade}${barras}
+<line class="ref" x1="${L}" x2="${W}" y1="${y(100)}" y2="${y(100)}"/><rect class="selo" x="0" y="${y(100) - 13}" width="${L - 3}" height="26" rx="5"/><text class="cdi-t" x="${(L - 3) / 2}" y="${y(100) - 2}" text-anchor="middle">CDI</text><text class="cdi-t" x="${(L - 3) / 2}" y="${y(100) + 9}" text-anchor="middle">100%</text></svg>
+<p class="leg">O número em cada barra é a % do CDI. Toque numa barra para destacar o título na lista. À direita, quanto ele deixou em reais a mais ou a menos que o CDI.</p>
+<ol class="nomes">${com.map(({ a }, k) => { const classe = situacaoCDI(a.cdi).classe; return `<li data-col="${k}"><b class="bola" style="border-color:${COR_SITUACAO[classe]}">${k + 1}</b><span>${esc(a.nome)}<small>${esc(a.instituicao)}</small></span><em class="${classe}">${reais(a)}</em></li>`; }).join('')}</ol></figure>`;
 }
 
 // Todos os quadros usam a mesma escala e o mesmo período: dá para comparar batendo o olho.
@@ -801,6 +813,12 @@ function mostrar() {
 }
 
 tela.addEventListener('click', (e) => {
+  const col = e.target.closest('[data-col]');
+  if (col) {
+    const fig = col.closest('figure'), ja = fig.dataset.foco === col.dataset.col;
+    fig.dataset.foco = ja ? '' : col.dataset.col;
+    fig.querySelectorAll('[data-col]').forEach((el) => { el.classList.toggle('sel', !ja && el.dataset.col === col.dataset.col); el.classList.toggle('apagado', !ja && el.dataset.col !== col.dataset.col); });
+  }
   if (e.target.dataset.completar !== undefined) { e.preventDefault(); if (location.hash !== '#carteira') location.hash = 'carteira'; else document.getElementById('completar')?.scrollIntoView(); }
   for (const acao of ['resgatar', 'desfazer', 'excluir']) if (e.target.dataset[acao]) mudarTitulo(e.target.dataset[acao], acao);
   if (e.target.id === 'salvar') salvarCopia();
