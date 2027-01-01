@@ -43,3 +43,4 @@ button.mini{font:inherit;font-size:13px;color:var(--tx);background:var(--on);bor
 nav{position:fixed;top:auto;bottom:0;left:0;right:0;width:auto;height:auto;flex-direction:row;justify-content:space-between;padding:6px max(2px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(2px,env(safe-area-inset-left));border-top:1px solid var(--bd);z-index:4}.marca{display:none}nav a{flex-direction:column;align-items:center;gap:0;padding:4px 1px;min-width:44px;font-size:13px;white-space:nowrap}nav a i{font-size:18px}
 main{padding:calc(14px + env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) calc(90px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));gap:12px}.xl{font-size:36px}}
 .tb td small.motivo{color:var(--warn);max-width:320px}a.mini{display:inline-flex;align-items:center;min-height:44px}
+.investido{margin-bottom:10px}.investido b{display:block;font-size:22px}

@@ -86,6 +86,10 @@ const foraDoNumero = () => {
   const f = dados.foraDoTotal;
   return f.quantos ? aviso(`Fora do número acima: ${f.quantos} título(s) sem dados para calcular o líquido${f.aplicado ? ` · aplicado ${R(f.aplicado)}` : ''}${f.bruto ? ` · valor bruto conhecido ${R(f.bruto)}` : ''}. O motivo de cada um está na Carteira.`) : '';
 };
+const totalInvestido = () => {
+  const i = dados.investido;
+  return `<p class="investido"><small>Total investido · ${i.titulos} título(s)</small><b>${R(i.total)}</b>${i.semAplicado ? `<small>${i.semAplicado} título(s) sem valor aplicado no arquivo não entram nesta soma.</small>` : ''}</p>`;
+};
 const cabecalho = (nome) => `<header><h1>${nome}</h1><p>Posição em ${D(hoje)}${ficticia ? ' · carteira fictícia' : ''}</p></header>
 ${dataDosDados()}${dados.parciais.length ? aviso(`${dados.parciais.length} título(s) importado(s) com dados faltando: aparecem com o que há, e o resto vazio com o motivo. <a href="#carteira">Completar na Carteira</a>.`) : ''}${comProblema().length ? aviso(`${comProblema().length} título(s) guardado(s) com problema ficaram fora das contas. Nada foi apagado. <a href="#carteira">Corrigir ou apagar na Carteira</a>.`) : ''}`;
 
@@ -224,8 +228,18 @@ function cartaoLinhas() {
     .filter((s) => abertos.has(s.id))
     .map((s) => ({ ...s, pontos: c.serie(titulos.find((t) => t.id === s.id), hoje, indices, titulos) }))
     .filter((s) => s.pontos.length > 1);
-  if (!series.length) return '';
-  return `<article class="card lin"><h2>Evolução do rendimento líquido acumulado, estimado (%)</h2><div class="plot"></div><div class="tip" hidden></div><div class="chaves">${series.map((s, k) => `<button data-k="${k}" aria-pressed="false"><svg width="30" height="10"><line x1="1" y1="5" x2="29" y2="5" stroke="${s.cor}" stroke-width="3" stroke-dasharray="${s.traco}"/></svg><em class="num" style="border-color:${s.cor}">${k + 1}</em><span>${esc(s.nome)}<small>${esc(s.instituicao)}</small></span><b>${P(s.pontos.at(-1)[1])}</b></button>`).join('')}</div><p class="leg">Cada linha começa na data da aplicação e termina no número do título. Toque no gráfico para ver os valores (toque fora para fechar), ou num título para destacá-lo. Valores estimados.</p></article>`;
+  // Os incompletos entram quando dá; os que ficam de fora são listados com o motivo.
+  const fora = [];
+  for (const p of abertosParciais()) {
+    const pontos = c.linhaParcial(p, hoje, indices);
+    const k = titulos.length + series.length;
+    const nome = p.nome ?? 'Sem nome', instituicao = p.instituicao ?? 'Não informada';
+    if (pontos) series.push({ nome, instituicao, cor: CORES[k % CORES.length], traco: TRACOS[(k + Math.floor(k / CORES.length)) % TRACOS.length], pontos });
+    else fora.push(`<li><b>${esc(nome)}</b> (${esc(instituicao)}): ${esc(p.liquido === null ? p.motivos.liquido : 'a aplicação ainda não aconteceu')}</li>`);
+  }
+  const deFora = fora.length ? `<p class="atencao">Fora do gráfico:</p><ul class="leg">${fora.join('')}</ul><p class="leg">A linha começa na data da aplicação. <a href="#carteira">Completar na Carteira</a>.</p>` : '';
+  if (!series.length) return deFora ? `<article class="card"><h2>Evolução do rendimento líquido acumulado, estimado (%)</h2>${deFora}</article>` : '';
+  return `<article class="card lin"><h2>Evolução do rendimento líquido acumulado, estimado (%)</h2><div class="plot"></div><div class="tip" hidden></div><div class="chaves">${series.map((s, k) => `<button data-k="${k}" aria-pressed="false"><svg width="30" height="10"><line x1="1" y1="5" x2="29" y2="5" stroke="${s.cor}" stroke-width="3" stroke-dasharray="${s.traco}"/></svg><em class="num" style="border-color:${s.cor}">${k + 1}</em><span>${esc(s.nome)}<small>${esc(s.instituicao)}</small></span><b>${P(s.pontos.at(-1)[1])}</b></button>`).join('')}</div><p class="leg">Cada linha começa na data da aplicação e termina no número do título. Toque no gráfico para ver os valores (toque fora para fechar), ou num título para destacá-lo. Valores estimados. Em título com dados faltando e valor do extrato, a linha é uma reta do começo até o valor conhecido.</p>${deFora}</article>`;
 }
 
 function desenhaLinhas() {
@@ -472,7 +486,7 @@ const TELAS = {
     return `${cabecalho('Resumo')}
 ${resumoRapido()}
 ${semAbertos() || `<div class="topo">
-<article class="card"><h2>Quanto ganhei · líquido estimado se resgatar hoje</h2>${t.aplicado ? `<div class="xl${R(t.liquido).length > 15 ? ' longo' : ''}">${R(t.liquido)}</div><p>${delta(t.liquido - t.aplicado)} sobre ${R(t.aplicado)} aplicados</p>` : '<div class="xl">—</div><p>Nenhum título tem dados para calcular o líquido.</p>'}${foraDoNumero()}
+<article class="card"><h2>Quanto ganhei · líquido estimado se resgatar hoje</h2>${totalInvestido()}${t.aplicado ? `<div class="xl${R(t.liquido).length > 15 ? ' longo' : ''}">${R(t.liquido)}</div><p>${delta(t.liquido - t.aplicado)} sobre ${R(t.aplicado)} aplicados${dados.foraDoTotal.quantos ? ' (só os títulos com cálculo)' : ''}</p>` : '<div class="xl">—</div><p>Nenhum título tem dados para calcular o líquido.</p>'}${foraDoNumero()}
 <div class="comp"><div><small>Bruto</small><b>${R(t.bruto)}</b></div><div><small>Imposto</small><b>${R(t.imposto)}</b></div><div><small>Custódia</small><b>${R(t.custodia)}</b></div><div><small>No vencimento (estimativa)${abertosParciais().some((l) => l.noVencimento === null) ? ', sem os de dados faltando' : ''}</small><b>${dados.abertas.length || abertosParciais().some((l) => l.noVencimento !== null) ? R(t.noVencimento) : '—'}</b></div></div></article>
 <article class="card troca"><h2>Devo trocar algum?</h2>${cartaoTroca()}</article>
 <article class="card vence"><h2>O que vence logo</h2>${venceLogo()}</article>
@@ -486,7 +500,7 @@ ${graficoPontos()}`}`;
   },
 
   carteira() {
-    return `${cabecalho('Carteira')}${avisosDosTitulos()}${alertaFGC()}<article class="card">${tabela(true)}</article>
+    return `${cabecalho('Carteira')}${avisosDosTitulos()}${alertaFGC()}<article class="card">${totalInvestido()}${tabela(true)}</article>
 <p class="leg">“No vencimento” é uma projeção: supõe que CDI, Selic e IPCA ficam como estão. A custódia do Tesouro é estimada.</p>
 ${listaEncerrados()}${listaSeparados()}`;
   },
