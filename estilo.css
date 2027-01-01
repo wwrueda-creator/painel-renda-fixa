@@ -44,3 +44,4 @@ nav{position:fixed;top:auto;bottom:0;left:0;right:0;width:auto;height:auto;flex-
 main{padding:calc(14px + env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) calc(90px + env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));gap:12px}.xl{font-size:36px}}
 .tb td small.motivo{color:var(--warn);max-width:320px}a.mini{display:inline-flex;align-items:center;min-height:44px}
 .investido{margin-bottom:10px}.investido b{display:block;font-size:22px}
+.investido summary{min-height:44px;font-size:13px}.investido small.motivo{color:var(--warn)}

@@ -69,7 +69,7 @@ test('total investido soma todos os importados, mesmo sem cálculo; vencido fica
   const d = carteira([{ id: 't1', ...sem('incompleto') }], hoje, indices, [
     { ...sem('inicio'), nome: 'VW', aplicado: 300 }, { ...sem('taxa', 'vencimento'), nome: 'C6', aplicado: 200 },
     { ...sem('aplicado', 'inicio'), valorExtrato: 900, dataExtrato: '2026-11-30' }, { ...sem('inicio'), aplicado: 5000, vencimento: '2026-01-05' }]);
-  assert.deepEqual(d.investido, { total: 1500, titulos: 4, semAplicado: 1 });
+  assert.deepEqual(d.investido, { total: 2400, titulos: 4, doExtrato: { quantos: 1, valor: 900 }, semValor: 0 });
 });
 
 test('linha do gráfico: com data da aplicação há linha; sem ela, nenhuma', () => {
@@ -78,4 +78,9 @@ test('linha do gráfico: com data da aplicação há linha; sem ela, nenhuma', (
   assert.deepEqual(linhaParcial(comExtrato, hoje, indices), [['2025-01-02', 0], [hoje, 17]]);
   const estimado = linhaParcial(parcial(sem('vencimento'), hoje, indices), hoje, indices);
   assert.ok(estimado.length > 12 && estimado.at(-1)[1] > 0);
+});
+
+test('sem aplicado nem valor no extrato: conta o título, mas não soma nada', () => {
+  const d = carteira([], hoje, indices, [sem('aplicado', 'inicio')]);
+  assert.deepEqual(d.investido, { total: 0, titulos: 1, doExtrato: { quantos: 0, valor: 0 }, semValor: 1 });
 });

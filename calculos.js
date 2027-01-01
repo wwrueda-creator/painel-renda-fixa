@@ -349,6 +349,18 @@ export function linhaParcial(p, hoje, indices) {
   return [[p.inicio, 0], [p.vencimento ? menor(hoje, p.vencimento) : hoje, centavos((p.liquido / p.aplicado - 1) * 100)]];
 }
 
+// Tudo o que está em aberto. Sem o valor aplicado no arquivo, entra o valor atual do extrato, contado à parte.
+function somaInvestida(abertas, parciais) {
+  const doExtrato = parciais.filter((l) => l.aplicado === null && l.valorExtrato);
+  const soma = (lista, f) => centavos(lista.reduce((s, l) => s + f(l), 0));
+  return {
+    total: soma([...abertas, ...parciais], (l) => l.aplicado ?? l.valorExtrato ?? 0),
+    titulos: abertas.length + parciais.length,
+    doExtrato: { quantos: doExtrato.length, valor: soma(doExtrato, (l) => l.valorExtrato) },
+    semValor: parciais.filter((l) => l.aplicado === null && !l.valorExtrato).length,
+  };
+}
+
 export function carteira(titulos, hoje, indices, incompletos = []) {
   const ordenados = [...titulos].sort((a, b) => a.vencimento.localeCompare(b.vencimento));
   const abertos = ordenados.filter((t) => !encerrado(t, hoje));
@@ -396,12 +408,7 @@ export function carteira(titulos, hoje, indices, incompletos = []) {
       noVencimento: soma((l) => l.fim.liquido, (l) => l.noVencimento ?? 0),
     },
     parciais,
-    // Tudo o que foi aplicado e continua em aberto, calculável ou não.
-    investido: {
-      total: centavos([...abertas, ...parciais.filter((l) => !l.encerrado)].reduce((s, l) => s + (l.aplicado ?? 0), 0)),
-      titulos: abertas.length + parciais.filter((l) => !l.encerrado).length,
-      semAplicado: parciais.filter((l) => !l.encerrado && l.aplicado === null).length,
-    },
+    investido: somaInvestida(abertas, parciais.filter((l) => !l.encerrado)),
     foraDoTotal: {
       quantos: semLiquido.length,
       aplicado: centavos(semLiquido.reduce((s, l) => s + (l.aplicado ?? 0), 0)),
