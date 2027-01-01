@@ -307,6 +307,26 @@ function linhaDoAtivo(a) {
   return { pontos: pontos ? c.evolucaoCDI(pontos, a.aplicado, a.inicio, indices) : [], marcas: t ? [...(t.historico ?? []).map((x) => x.data), t.dataExtrato] : [] };
 }
 
+// Um ativo ao lado do outro: a barra sai da linha do CDI, para cima ou para baixo.
+function colunas(com) {
+  const W = 320, H = 220, L = 30, TP = 18, B = 24;
+  const v = com.map((l) => l.a.cdi);
+  const min = Math.floor((Math.min(100, ...v) - 4) / 5) * 5, max = Math.ceil((Math.max(100, ...v) + 4) / 5) * 5;
+  const y = (n) => TP + (1 - (n - min) / (max - min)) * (H - TP - B);
+  const passo = (W - L) / Math.max(com.length, 6), larg = Math.min(passo - 5, 30);
+  const barras = com.map(({ a }, k) => {
+    const x = L + k * passo + (passo - larg) / 2, sobe = a.cdi >= 100;
+    const alto = Math.max(Math.abs(y(a.cdi) - y(100)), 1.5);
+    const cor = { up: 'var(--up)', down: 'var(--down)', '': 'var(--ac)' }[situacaoCDI(a.cdi).classe];
+    return `<rect x="${x}" y="${sobe ? y(100) - alto : y(100)}" width="${larg}" height="${alto}" rx="2" fill="${cor}"/>
+<text class="v" x="${x + larg / 2}" y="${sobe ? y(100) - alto - 4 : y(100) + alto + 11}" text-anchor="middle">${Math.round(a.cdi)}</text><text x="${x + larg / 2}" y="${H - 6}" text-anchor="middle">${k + 1}º</text>`;
+  }).join('');
+  return `<figure class="colunas"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(com.map(({ a }) => `${a.nome}: ${inteiro(a.cdi)} do CDI`).join('; '))}">${barras}
+<line class="ref" x1="${L}" x2="${W}" y1="${y(100)}" y2="${y(100)}"/><text x="${L - 4}" y="${y(100) + 4}" text-anchor="end">CDI</text></svg>
+<figcaption class="leg">Números sobre as barras: % do CDI. A linha tracejada é o CDI (100%).</figcaption>
+<ol class="nomes">${com.map(({ a }, k) => `<li><b>${k + 1}º</b> ${esc(a.nome)} <small>${esc(a.instituicao)}</small></li>`).join('')}</ol></figure>`;
+}
+
 // Todos os quadros usam a mesma escala e o mesmo período: dá para comparar batendo o olho.
 function quadro(a, linha, escala) {
   const { posicao } = linha;
@@ -347,7 +367,8 @@ function evolucao(grupos) {
       const deste = com.filter((l) => filtro(l.a.cdi));
       return deste.length ? `<h3 class="${classe}">${titulo} (${deste.length})</h3><ol class="quadros">${deste.map((l) => quadro(l.a, l, escala)).join('')}</ol>` : '';
     };
-    quadros = `<p class="leg">A linha tracejada é o CDI: um CDB de 100% do CDI, já sem imposto. <b>Acima dela, o título rende mais; abaixo, rende menos.</b> Os quadros vão do 1º (melhor) ao último e usam a mesma escala (${escala.min}% a ${escala.max}%), para comparar entre eles.</p>
+    quadros = `${colunas(com)}
+<p class="leg">A linha tracejada é o CDI: um CDB de 100% do CDI, já sem imposto. <b>Acima dela, o título rende mais; abaixo, rende menos.</b> Os quadros vão do 1º (melhor) ao último e usam a mesma escala (${escala.min}% a ${escala.max}%), para comparar entre eles.</p>
 ${grupo('▲ Rendem mais que o CDI: candidatos a reforçar', 'up', (v) => v >= 100.5)}
 ${grupo('= Empatam com o CDI', '', (v) => v > 99.5 && v < 100.5)}
 ${grupo('▼ Rendem menos que o CDI: avaliar substituição', 'down', (v) => v <= 99.5)}
