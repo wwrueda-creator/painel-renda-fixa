@@ -3,7 +3,7 @@ import * as c from './calculos.js';
 import { REGRAS } from './regras.js';
 import { CARTEIRA_FICTICIA } from './carteira-ficticia.js';
 import { TIPOS, lerImportacao, faltando, avisosImportacao, mesclar, perguntaJuros, deFora, igualGuardado, guardarIncompleto, ordenarPorData, jaCompletado, completarComGuardado } from './importacao.js';
-import { CHAVES, SEM_GRAVAR, abrir, gravar, juntar, corrigirSeparado, lerCopia, restaurar, posicaoSeparado, paraSalvarIlegivel } from './armazenamento.js';
+import { CHAVES, SEM_GRAVAR, abrir, gravar, juntar, corrigirSeparado, lerCopia, restaurar, posicaoSeparado, paraSalvarIlegivel, apagarIncompletos } from './armazenamento.js';
 import { prazo, pontosAbaixo, mudancas, pedidoParaCopiar } from './textos.js';
 
 const tela = document.getElementById('tela');
@@ -105,8 +105,10 @@ const totalInvestido = () => {
 // Escolheu vários arquivos e não terminou: o que falta ainda não entrou nas contas.
 const importacaoAberta = () => (pendente && location.hash !== '#importar'
   ? aviso(`A importação não terminou: ${fila.length + 1} arquivo(s) ainda não foram gravados e não entram nas contas. <a href="#importar">Terminar em Importar</a>.`) : '');
+// Fica no fim de cada tela: o que importa aparece primeiro.
+const avisoFaltas = () => (dados.parciais.length ? aviso(`${dados.parciais.length} título(s) importado(s) com dados faltando: aparecem com o que há, e o resto vazio com o motivo. <a href="#carteira" data-completar>Completar na Carteira</a>. Se forem importações antigas repetidas, apague só elas: <button class="mini" id="apagar-incompletos">Apagar os ${dados.parciais.length} com dados faltando</button>`) : '');
 const cabecalho = (nome) => `<header><h1>${nome}</h1><p>Posição em ${D(hoje)}${ficticia ? ' · carteira fictícia' : ''}</p></header>
-${importacaoAberta()}${dataDosDados()}${nome !== 'Resumo' && dados.parciais.length ? aviso(`${dados.parciais.length} título(s) importado(s) com dados faltando: aparecem com o que há, e o resto vazio com o motivo. <a href="#carteira">Completar na Carteira</a>.`) : ''}${comProblema().length ? aviso(`${comProblema().length} título(s) guardado(s) com problema ficaram fora das contas. Nada foi apagado. <a href="#carteira">Corrigir ou apagar na Carteira</a>.`) : ''}`;
+${importacaoAberta()}${dataDosDados()}${comProblema().length ? aviso(`${comProblema().length} título(s) guardado(s) com problema ficaram fora das contas. Nada foi apagado. <a href="#carteira">Corrigir ou apagar na Carteira</a>.`) : ''}`;
 
 const alertaFGC = () => {
   const avisos = dados.fgc.acimaDoLimite.map((i) => aviso(`<b>FGC:</b> ${esc(i)} soma ${R(dados.fgc.porInstituicao[i])}, acima da garantia de ${R(REGRAS.fgc.porInstituicao)}.`));
@@ -842,7 +844,7 @@ function mostrar() {
   if (!indices) return; // trocou de tela antes de os dados chegarem: a chegada deles desenha
   const nome = TELAS[location.hash.slice(1)] ? location.hash.slice(1) : 'resumo';
   recalcular();
-  tela.innerHTML = bloqueado ? telaBloqueada() : ilegivel ? telaIlegivel() : TELAS[nome]() + GLOSSARIO() + regras();
+  tela.innerHTML = bloqueado ? telaBloqueada() : ilegivel ? telaIlegivel() : TELAS[nome]() + avisoFaltas() + GLOSSARIO() + regras();
   document.querySelectorAll('nav a').forEach((a) => a.toggleAttribute('aria-current', a.hash === `#${nome}`));
 }
 
@@ -865,6 +867,9 @@ tela.addEventListener('click', (e) => {
   if (e.target.id === 'descartar') proximoArquivo();
   if (e.target.id === 'remover-oferta') { remover(CHAVES.oferta); mostrar(); }
   if (e.target.dataset.apagarSeparado !== undefined) apagarGuardado(Number(e.target.dataset.apagarSeparado));
+  if (e.target.id === 'apagar-incompletos' && confirm('Apagar só os registros com dados faltando? Os títulos completos ficam. Sem uma cópia, não há como recuperar: se quiser, salve uma antes em Importar.')) {
+    try { apagarIncompletos(loja, guardado()); mostrar(); } catch (erro) { alert(erro.message); }
+  }
   if (e.target.id === 'apagar' && confirm('Apagar os seus títulos deste aparelho? Sem uma cópia, não há como recuperar.')) {
     remover(CHAVES.titulos, CHAVES.separados, CHAVES.oferta);
     mostrar();

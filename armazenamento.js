@@ -69,6 +69,14 @@ export function gravar(loja, antes, { titulos = antes.titulos, separados = antes
   }
 }
 
+// Tira só os registros com dados faltando; devolve quantos saíram.
+export function apagarIncompletos(loja, antes) {
+  const ficam = antes.separados.map((s) => s.titulo).filter((t) => !t?.incompleto);
+  const saem = antes.separados.length - ficam.length;
+  if (saem) gravar(loja, antes, { separados: ficam });
+  return saem;
+}
+
 // Restaura tudo ou nada: se a oferta falhar, os títulos voltam como eram. Oferta undefined = não mexer.
 export function restaurar(loja, antes, novo, oferta) {
   let velho;
