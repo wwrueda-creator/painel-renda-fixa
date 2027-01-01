@@ -171,3 +171,76 @@ test('19: perda aparece como "perda" e não estica a escala', () => {
   assert.deepEqual(tx.escalaCDI([-337, 90, 110], 4), tx.escalaCDI([90, 110], 4));
   assert.deepEqual(tx.escalaCDI([-337], 4), { min: 95, max: 105 });
 });
+
+// ---------- Segunda rodada ----------
+const junta = (antes, x, data, respostas) => i.juntarImportacao(antes, { titulos: [], detalhes: [] }, linhas([semData(x)], data).map(i.guardarIncompleto), respostas);
+
+test('26: mesma data de extrato com valor diferente pergunta, sem juntar', () => {
+  const um = junta([], { valorExtrato: 52000 }, '2026-11-30').separados;
+  const r = junta(um, { valorExtrato: 31000 }, '2026-11-30');
+  assert.equal(r.linhas[0].acao, 'perguntar');
+  assert.deepEqual(r.linhas[0].opcoes, [52000]);
+  assert.deepEqual(r.separados, um);
+  const dois = junta(um, { valorExtrato: 31000 }, '2026-11-30', ['novo']);
+  assert.deepEqual(dois.separados.map((t) => t.valorExtrato), [52000, 31000]);
+  const corrigido = junta(um, { valorExtrato: 31000 }, '2026-11-30', ['52000']);
+  assert.deepEqual(corrigido.separados.map((t) => t.valorExtrato), [31000]);
+  // No mês seguinte, cada um segue o seu, sem perguntar.
+  const dez = junta(junta(dois.separados, { valorExtrato: 31100 }, '2026-12-30').separados, { valorExtrato: 52100 }, '2026-12-30');
+  assert.deepEqual(dez.separados.map((t) => t.valorExtrato), [52100, 31100]);
+  // Reimportar um dos arquivos não pergunta.
+  assert.notEqual(junta(dois.separados, { valorExtrato: 31000 }, '2026-11-30').linhas[0].acao, 'perguntar');
+});
+
+test('26: corrigir um mês antigo troca o valor daquele mês', () => {
+  const nov = junta(junta([], { valorExtrato: 1000 }, '2026-10-30').separados, { valorExtrato: 1100 }, '2026-11-30').separados;
+  assert.equal(junta(nov, { valorExtrato: 900 }, '2026-10-30').linhas[0].acao, 'perguntar');
+  const r = junta(nov, { valorExtrato: 900 }, '2026-10-30', ['1100']);
+  assert.deepEqual(r.separados[0].historico.map((p) => p.valor), [900, 1100]);
+  assert.equal(r.separados[0].valorExtrato, 1100);
+});
+
+test('27: corrigir para outro mês guarda o ponto antigo; no mesmo mês, troca', () => {
+  const com = (x) => ({ titulos: [t({ valorExtrato: 1090, dataExtrato: '2026-11-30', ...x })], separados: [] });
+  const pontos = (antes, campos) => a.corrigirTitulo(antes, 't1', campos).titulos[0].historico?.map((p) => p.data);
+  const historico = [{ data: '2026-10-30', valor: 1080 }, { data: '2026-11-30', valor: 1090 }];
+  assert.deepEqual(pontos(com({ historico }), { valorExtrato: 1100, dataExtrato: '2026-12-30' }), ['2026-10-30', '2026-11-30']);
+  assert.deepEqual(pontos(com({}), { valorExtrato: 1100, dataExtrato: '2026-12-30' }), ['2026-11-30']);
+  assert.deepEqual(pontos(com({ historico }), { valorExtrato: 1100 }), ['2026-10-30']);
+  assert.deepEqual(pontos(com({ historico }), { dataExtrato: '2026-11-27' }), ['2026-10-30']);
+});
+
+test('29: mês que só repete o último extrato diz isso, sem mudar o valor', () => {
+  const meses = c.evolucaoPatrimonio([t({ valorExtrato: 1030, dataExtrato: '2026-07-31' })], hoje, indices);
+  const nov = meses.find((m) => m.data === '2026-11-30');
+  assert.deepEqual([nov.bruto, nov.repetidos, nov.repetidoDe], [1030, 1, '2026-07-31']);
+  assert.equal(tx.origemDoMes(nov), 'repete o extrato de jul/26');
+  assert.equal(meses.find((m) => m.data === '2026-03-31').repetidos, 0);
+  assert.equal(tx.origemDoMes({ titulos: 2, doExtrato: 0, repetidos: 1, repetidoDe: '2026-07-31' }), 'estimado');
+});
+
+test('30: dá para dizer que o título completo e o incompleto são dois', () => {
+  const um = importar(vazio, [semData({ valorExtrato: 1020 })], '2026-11-30');
+  const completo = linhas([{ ...base, valorExtrato: 1030 }], '2026-12-30');
+  const r = i.mesclar([], completo);
+  const dois = i.juntarImportacao(um.separados, r, [], [], [true]);
+  assert.deepEqual([dois.titulos.length, dois.separados.length, dois.absorvidos.length], [1, 1, 0]);
+  assert.equal(dois.titulos[0].historico, undefined);
+  assert.ok(!('respostaIncompleto' in i.mesclar([], [{ ...completo[0], respostaIncompleto: 'dois' }]).titulos[0]));
+});
+
+test('31: o rendimento ao ano usa a mesma data e o mesmo líquido do parecer', () => {
+  const d = c.carteira([t({ inicio: '2026-03-02', valorExtrato: 600, dataExtrato: '2026-07-31' })], '2027-03-31', indices);
+  const [item] = c.porInstituicao(d, indices, '2027-03-31')[0].itens;
+  const p = c.doPeriodo(item);
+  assert.equal(p.ganho, Math.round((item.liquidoComparado - 1000) * 100) / 100);
+  assert.equal(p.dias, c.diasCorridos('2026-03-02', '2026-07-31'));
+  assert.equal(p.aa, c.anual(1000, item.liquidoComparado, p.dias));
+});
+
+test('32: um registro só é dito no singular', () => {
+  const texto = tx.textoApagarIncompletos([{ nome: 'CDB A', instituicao: 'Banco Um' }]);
+  assert.match(texto, /^Apagar de vez este registro com dados faltando\?/);
+  assert.doesNotMatch(texto, /\(s\)|estes 1/);
+  assert.equal(tx.semPontoFinal('confira o campo "vencimento".'), 'confira o campo "vencimento"');
+});

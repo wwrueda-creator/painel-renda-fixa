@@ -4,7 +4,7 @@ import { REGRAS } from './regras.js';
 import { CARTEIRA_FICTICIA } from './carteira-ficticia.js';
 import { TIPOS, lerImportacao, faltando, avisosImportacao, mesclar, perguntaJuros, deFora, igualGuardado, guardarIncompleto, ordenarPorData, jaCompletado, completarComGuardado, juntarImportacao } from './importacao.js';
 import { CHAVES, SEM_GRAVAR, abrir, gravar, juntar, corrigirSeparado, corrigirTitulo, lerCopia, restaurar, posicaoSeparado, paraSalvarIlegivel, apagarIncompletos } from './armazenamento.js';
-import { prazo, pontosAbaixo, mudancas, pedidoParaCopiar, nomesFGC, pctCDI, escalaCDI, origemDoMes, textoApagarIncompletos } from './textos.js';
+import { prazo, pontosAbaixo, mudancas, pedidoParaCopiar, nomesFGC, pctCDI, escalaCDI, origemDoMes, textoApagarIncompletos, nomeDoMes, semPontoFinal } from './textos.js';
 
 const tela = document.getElementById('tela');
 const CORES = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23'];
@@ -108,7 +108,7 @@ const totalInvestido = () => {
 const importacaoAberta = () => (pendente && location.hash !== '#importar'
   ? aviso(`A importação não terminou: ${fila.length + 1} arquivo(s) ainda não foram gravados e não entram nas contas. <a href="#importar">Terminar em Importar</a>.`) : '');
 // Fica no fim de cada tela: o que importa aparece primeiro.
-const avisoFaltas = () => (dados.parciais.length ? aviso(`${dados.parciais.length} título(s) importado(s) com dados faltando: aparecem com o que há, e o resto vazio com o motivo. <a href="#carteira" data-completar>Completar na Carteira</a>. Para tirar só uma repetição, use Apagar na Carteira. O botão a seguir apaga todos: <button class="mini" id="apagar-incompletos">Apagar os ${dados.parciais.length} com dados faltando</button>`) : '');
+const avisoFaltas = () => (dados.parciais.length ? aviso(`${dados.parciais.length} título(s) importado(s) com dados faltando: aparecem com o que há, e o resto vazio com o motivo. <a href="#carteira" data-completar>Completar na Carteira</a>. Para tirar só uma repetição, use Apagar na Carteira. O botão a seguir apaga todos: <button class="mini" id="apagar-incompletos">${dados.parciais.length === 1 ? 'Apagar o registro' : `Apagar os ${dados.parciais.length}`} com dados faltando</button>`) : '');
 const cabecalho = (nome) => `<header><h1>${nome}</h1><p>Posição em ${D(hoje)}${ficticia ? ' · carteira fictícia' : ''}</p></header>
 ${importacaoAberta()}${dataDosDados()}${comProblema().length ? aviso(`${comProblema().length} título(s) guardado(s) com problema ficaram fora das contas. Nada foi apagado. <a href="#carteira">Corrigir ou apagar na Carteira</a>.`) : ''}`;
 
@@ -254,10 +254,11 @@ ${m.avisos.length ? `<ul class="avisos">${m.avisos.map((a) => `<li>⚠ ${esc(a)}
 
 function graficoPontos(grupos) {
   const porId = new Map(grupos.flatMap((g) => g.itens).filter((a) => a.id).map((a) => [a.id, a]));
-  const todos = dados.abertas.filter((l) => l.dias > 0).map((l) => ({ ...l, ativo: porId.get(l.id), aa: c.anual(l.aplicado, l.hoje.liquido, l.dias) }));
+  // Mesma data e mesmo líquido do parecer: com extrato antigo, o período termina na data dele.
+  const todos = dados.abertas.map((l) => ({ ...l, ativo: porId.get(l.id), ...c.doPeriodo(porId.get(l.id)) })).filter((l) => l.dias > 0);
   if (!todos.length) return '';
   const itens = todos.filter((l) => l.aa !== null).map((l) => ({ ...l, aa: l.aa * 100 })).sort((a, b) => b.aa - a.aa);
-  const periodo = (l) => `${delta(l.ganho)} · ${P((l.ganho / l.aplicado) * 100)} em ${l.dias} ${l.dias === 1 ? 'dia' : 'dias'}`;
+  const periodo = (l) => `${delta(l.ganho)} · ${P((l.ganho / l.aplicado) * 100)} em ${l.dias} ${l.dias === 1 ? 'dia' : 'dias'}${l.ativo.data < hoje ? ` (até ${D(l.ativo.data)})` : ''}`;
   const cedo = todos.filter((l) => l.aa === null).map((l) => `<li><div class="rot"><span>${marca(l.ativo)} <b>${esc(l.nome)}</b> · ${esc(l.instituicao)}</span><strong>cedo para comparar</strong></div><small>${periodo(l)}</small></li>`).join('');
   let lista = '', escala = '';
   if (itens.length) {
@@ -266,7 +267,7 @@ function graficoPontos(grupos) {
     const lo = Math.floor(Math.min(...(ganhos.length ? ganhos : [0])) * 2) / 2 - 0.5;
     const hi = Math.ceil(Math.max(...(ganhos.length ? ganhos : [0])) * 2) / 2 + 0.5;
     const x = (v) => (Math.max(v - lo, 0) / (hi - lo)) * 100;
-    lista = itens.map((l, k) => `<li><div class="rot"><span>${marca(l.ativo)} <b>${esc(l.nome)}</b> · ${esc(l.instituicao)}</span><strong>${l.aa < 0 ? `<span class="down">perda de ${R(-l.ganho)}</span>` : `${P(l.aa)} a.a.`}</strong></div><div class="trilho" aria-hidden="true"><s style="width:${x(l.aa)}%"></s><em style="left:${x(l.aa)}%"></em></div><small>${periodo(l)}${l.aa < 0 ? '' : k ? ` · ${pontosAbaixo(itens[0].aa - l.aa)}` : ' · maior rendimento'}</small></li>`).join('');
+    lista = itens.map((l, k) => `<li><div class="rot"><span>${marca(l.ativo)} <b>${esc(l.nome)}</b> · ${esc(l.instituicao)}</span><strong>${l.aa < 0 ? `<span class="down">perda de ${perdeu(l.ativo)}</span>` : `${P(l.aa)} a.a.`}</strong></div><div class="trilho" aria-hidden="true"><s style="width:${x(l.aa)}%"></s><em style="left:${x(l.aa)}%"></em></div><small>${periodo(l)}${l.aa < 0 ? '' : k ? ` · ${pontosAbaixo(itens[0].aa - l.aa)}` : ' · maior rendimento'}</small></li>`).join('');
     escala = `<div class="eixo"><span>${P(lo)}</span><span>${P((lo + hi) / 2)}</span><span>${P(hi)}</span></div><p class="leg">Escala ampliada (não começa em zero) para mostrar a diferença.</p>`;
   }
   return `<article class="card graf"><h2>Comparação dos rendimentos (líquido estimado, ao ano)</h2><ol>${lista}${cedo}</ol>${escala}${cedo ? `<p class="leg">Com menos de ${REGRAS.diasMinimosParaAnualizar} dias aplicados, o painel mostra só o ganho do período.</p>` : ''}</article>`;
@@ -426,8 +427,6 @@ ${grupo('▼ Rendem menos que o CDI: avaliar substituição', 'down', (v) => v <
 }
 
 // ---------- Patrimônio total mês a mês ----------
-const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
-const nomeDoMes = (data) => `${MESES[Number(data.slice(5, 7)) - 1]}/${data.slice(2, 4)}`;
 const emMil = (v) => (v >= 1e6 ? `${(v / 1e6).toFixed(2).replace('.', ',')} mi` : v >= 1000 ? `${Math.round(v / 1000)} mil` : String(Math.round(v)));
 
 const semCentavos = (v) => v.toLocaleString('pt-BR', { maximumFractionDigits: 0 });
@@ -443,9 +442,11 @@ function cartaoPatrimonio() {
     const estimado = m.doExtrato < m.titulos;
     // Com muitos meses os rótulos se atropelam no celular: um sim, um não, sempre com o de hoje.
     const rotulo = meses.length <= 7 || (meses.length - 1 - k) % 2 === 0;
+    // Nas pontas o texto encosta na borda, para não sair cortado.
+    const [ancora, xt] = meio > W - 20 ? ['end', W] : meio < 20 ? ['start', 0] : ['middle', meio];
     return `<g opacity="${estimado ? 0.65 : 1}"><title>${nomeDoMes(m.data)}: ${R(m.bruto)}</title><rect x="${x}" y="${y(base)}" width="${larg}" height="${H - B - y(base)}" fill="var(--borda)"/>
 ${m.bruto > m.aplicado ? `<rect x="${x}" y="${y(m.bruto)}" width="${larg}" height="${Math.max(y(base) - y(m.bruto), 2)}" fill="var(--up)"/>` : ''}</g>
-${rotulo ? `<text class="v" x="${meio}" y="${y(Math.max(m.bruto, base)) - 5}" text-anchor="middle">${m.titulos ? emMil(m.bruto) : '—'}</text><text x="${meio}" y="${H - 7}" text-anchor="middle">${nomeDoMes(m.data)}</text>` : ''}`;
+${rotulo ? `<text class="v" x="${xt}" y="${y(Math.max(m.bruto, base)) - 5}" text-anchor="${ancora}">${m.titulos ? emMil(m.bruto) : '—'}</text><text x="${xt}" y="${H - 7}" text-anchor="${ancora}">${nomeDoMes(m.data)}</text>` : ''}`;
   }).join('');
   const fora = abertosParciais().length, futuros = dados.abertas.filter((l) => l.futura).length;
   const atual = meses.at(-1);
@@ -564,6 +565,16 @@ function faltantes(dentro, meus) {
   return { lista: pares.map(([l]) => l), incompletos: pares.map(([, t]) => t) };
 }
 
+// O que fica guardado, com as respostas dadas na conferência.
+const guardando = (meus, r, lista, incompletos, completas) => juntarImportacao(meus.separados.map((s) => s.titulo), r, incompletos,
+  lista.map((l) => l.respostaIncompleto), completas.map((l) => l.respostaIncompleto === 'dois'));
+
+function perguntaDois(linha, k, opcoes, falta) {
+  const vazia = opcoes.some(([v]) => v === '') ? [] : [['', '— responda —']];
+  return `<label>É o mesmo título do incompleto já guardado?<select data-linha="${k}" name="respostaIncompleto"${falta ? ' class="falta"' : ''}>${[...vazia, ...opcoes]
+    .map(([v, t]) => `<option value="${esc(v)}"${(linha.respostaIncompleto ?? '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`;
+}
+
 // O que muda enquanto você corrige: avisos, situação de cada título e o botão.
 function estado() {
   const { extrato, recusados } = pendente;
@@ -576,7 +587,8 @@ function estado() {
   try { if (completas.length) r = mesclar(meus.titulos, completas); } catch (e) { erro = e.message; }
   const { detalhes } = r;
   const { lista, incompletos } = faltantes(dentro, meus);
-  const junto = juntarImportacao(meus.separados.map((s) => s.titulo), r, incompletos);
+  const junto = guardando(meus, r, lista, incompletos, completas);
+  const aResponderFaltantes = junto.linhas.filter((j) => j.acao === 'perguntar').length;
   const parecidos = (quantos, nome) => `há ${quantos} registro(s) incompleto(s) parecido(s) com "${nome}" já guardado(s). Se forem repetição, apague na Carteira.`;
   const dosIncompletos = [
     ...junto.absorvidos.map((a) => `Título ${completas[a.detalhe].posicao}: toma o lugar do registro incompleto "${a.nome}" já guardado (mesmo banco, tipo, valor e vencimento), para não contar em dobro.`),
@@ -584,23 +596,29 @@ function estado() {
     ...junto.linhas.flatMap((j, k) => (j.outros ? [`Título ${lista[k].posicao}: ${parecidos(j.outros, incompletos[k].nome)}`] : [])),
   ];
   const confirmacoes = detalhes.flatMap((d, k) => d.confirmar.map((texto) => `Título ${completas[k].posicao}: ${texto}`));
-  const aResponder = detalhes.filter((d) => d.aResponder).length;
+  const repetidos = detalhes.filter((d) => d.aResponder).length;
+  const aResponder = repetidos + aResponderFaltantes;
   const naoLido = (l) => (l.naoLidos ? aviso(esc(`O arquivo traz informação que o painel não entendeu: ${l.naoLidos.join(', ')}. Confira no extrato e preencha.`)) : '');
   const situacao = linhas.map((l, k) => {
     if (deFora(l)) return { titulo: 'fica de fora', texto: aviso('O painel não calcula Tesouro com juros semestrais. Este título não será gravado.') };
     if (faltando(l).length) {
       if (jaCompletado(meus.titulos, guardarIncompleto(l))) return { titulo: 'já foi completado: fica como está', texto: '' };
-      const { acao } = junto.linhas[lista.indexOf(l)];
+      const { acao, opcoes } = junto.linhas[lista.indexOf(l)];
+      const pergunta = opcoes ? perguntaDois(l, k, [...opcoes.map((v) => [String(v), `É o mesmo (guardado com ${R(v)}): vale o valor deste arquivo`]), ['novo', 'São dois títulos diferentes']], acao === 'perguntar') : '';
+      if (acao === 'perguntar') return { titulo: 'responda se é o mesmo título', texto: naoLido(l) + aviso('Já há um título igual guardado com outro valor nesta mesma data de extrato.') + pergunta };
       if (acao === 'igual') return { titulo: 'já está guardado igual: não entra de novo', texto: '' };
       if (acao === 'antigo') return { titulo: 'incompleto: já há um mais novo guardado, que continua valendo', texto: naoLido(l) };
       const repetido = l.codigo && meus.titulos.some((t) => t.codigo === l.codigo);
-      return { titulo: acao === 'atualiza' ? 'incompleto: atualiza o que já estava guardado, sem repetir' : 'incompleto: fica fora das contas', texto: naoLido(l) + aviso(esc(`${textoFalta(l)} Preencha agora ou grave assim e complete depois, na Carteira.`))
+      return { titulo: acao === 'atualiza' ? 'incompleto: atualiza o que já estava guardado, sem repetir' : 'incompleto: fica fora das contas', texto: pergunta + naoLido(l) + aviso(esc(`${textoFalta(l)} Preencha agora ou grave assim e complete depois, na Carteira.`))
         + (repetido ? aviso('Já há um título com este código nas contas. Se for o mesmo, preencha os campos para atualizar.') : '') };
     }
     const d = detalhes[completas.indexOf(l)];
     if (!d) return { titulo: 'confira', texto: '' };
     const doAnterior = l.doGuardado?.length ? `<p class="leg">Usado o que já estava guardado: ${esc(l.doGuardado.map((n) => ROTULOS[n]).join(', '))}.</p>` : '';
-    const confira = doAnterior + naoLido(l) + d.confirmar.map((texto) => aviso(esc(`Confirme: ${texto}`))).join('') + perguntaMesmo(d, l, k);
+    const n = completas.indexOf(l);
+    const trocaLugar = [...junto.absorvidos, ...junto.mantidos].some((a) => a.detalhe === n)
+      ? perguntaDois(l, k, [['', 'É o mesmo: toma o lugar do incompleto'], ['dois', 'São dois títulos diferentes']]) : '';
+    const confira = trocaLugar + doAnterior + naoLido(l) + d.confirmar.map((texto) => aviso(esc(`Confirme: ${texto}`))).join('') + perguntaMesmo(d, l, k);
     if (d.aResponder) return { titulo: 'responda se é o mesmo título', texto: confira };
     if (d.acao === 'novo') {
       return { titulo: 'novo', texto: confira + (d.codigoRepetido ? aviso('Há um título guardado com o mesmo código, mas outra data de aplicação. Este entra como outra compra e o antigo continua.') : '') };
@@ -695,7 +713,7 @@ function corrigir(controle) {
   tela.querySelectorAll('.detalhe').forEach((e, k) => { e.innerHTML = situacao[k].texto; });
   tela.querySelector('#conf-avisos').innerHTML = htmlAvisos(avisos);
   tela.querySelector('#conf-faltam').textContent = textoFaltam(incompletas, aResponder);
-  if (name === 'mesmoTitulo') tela.querySelector(`[data-linha="${controle.dataset.linha}"][name=mesmoTitulo]`)?.focus();
+  if (['mesmoTitulo', 'respostaIncompleto'].includes(name)) tela.querySelector(`[data-linha="${controle.dataset.linha}"][name=${name}]`)?.focus();
   tela.querySelector('#gravar').disabled = !pode;
   tela.querySelector('#gravar').textContent = `Gravar ${gravaveis} título(s)${fila.length ? ' e ver o próximo arquivo' : ''}`;
 }
@@ -711,7 +729,8 @@ function gravarPendente() {
   const dentro = numeradas().filter((l) => !deFora(l));
   const completas = dentro.filter((l) => !faltando(l).length);
   const r = completas.length ? mesclar(meus.titulos, completas) : { titulos: meus.titulos, novos: 0, atualizados: 0, detalhes: [] };
-  const junto = juntarImportacao(meus.separados.map((s) => s.titulo), r, faltantes(dentro, meus).incompletos);
+  const { lista, incompletos } = faltantes(dentro, meus);
+  const junto = guardando(meus, r, lista, incompletos, completas);
   gravar(loja, meus, { titulos: junto.titulos, separados: junto.separados });
   const quantos = (acao) => junto.linhas.filter((l) => l.acao === acao).length;
   return { novos: r.novos, atualizados: r.atualizados, incompletos: quantos('novo'), incompletosAtualizados: quantos('atualiza'), substituidos: junto.absorvidos.length };
@@ -742,7 +761,11 @@ function gravarTodos() {
     pendente = arquivo;
     try {
       const { gravaveis, aResponder, erro } = estado();
-      if (!gravaveis) { vazios.push(arquivo); continue; } // só título recusado: não há o que responder
+      if (!gravaveis) { // nada entra: diz por quê
+        const motivos = [...arquivo.recusados, ...numeradas().filter(deFora).map((l) => ({ nome: l.nome ?? `Título ${l.posicao}`, motivo: 'marcado como pagando juros semestrais, que o painel não calcula' }))];
+        vazios.push([arquivo, motivos.map((m) => `${m.nome}: ${semPontoFinal(m.motivo)}`).join('; ')]);
+        continue;
+      }
       const r = gravarPendente();
       if (!r) { ficaram.push([arquivo, aResponder ? 'responda se é o mesmo título' : erro ?? 'você não confirmou os avisos']); continue; }
       soma.arquivos += 1;
@@ -755,8 +778,8 @@ function gravarTodos() {
   [pendente = null, ...fila] = ficaram.map(([a]) => a);
   total = ficaram.length;
   gravados = [`${soma.arquivos} arquivo(s) gravado(s). ${textoGravado(soma)}`,
-    vazios.length ? `Sem nada para gravar: ${vazios.map((a) => `${nomeDoArquivo(a)}${a.recusados.length ? ` — ${a.recusados.map((r) => `${r.nome}: ${r.motivo}`).join('; ')}` : ''}`).join('; ')}.` : '',
-    ficaram.length ? `Ainda por gravar: ${ficaram.map(([a, motivo]) => `${nomeDoArquivo(a)} — ${motivo}`).join('; ')}. Confira abaixo.` : ''].filter(Boolean).join(' ');
+    vazios.length ? `Sem nada para gravar: ${vazios.map(([a, motivo]) => `${nomeDoArquivo(a)}${motivo ? ` — ${motivo}` : ''}`).join('; ')}.` : '',
+    ficaram.length ? `Ainda por gravar: ${ficaram.map(([a, motivo]) => `${nomeDoArquivo(a)} — ${semPontoFinal(motivo)}`).join('; ')}. Confira abaixo.` : ''].filter(Boolean).join(' ');
   mostrar();
   document.getElementById('gravar-tudo')?.scrollIntoView();
 }
@@ -782,9 +805,9 @@ ${resumoRapido()}
 ${semAbertos() || `<article class="card"><h2>Quanto ganhei · líquido estimado se resgatar hoje</h2>${totalInvestido()}${t.aplicado ? `<div class="xl${R(t.liquido).length > 15 ? ' longo' : ''}">${R(t.liquido)}</div><p>${delta(t.liquido - t.aplicado)} sobre ${R(t.aplicado)} aplicados${dados.foraDoTotal.quantos ? ' (só os títulos com cálculo)' : ''}</p>` : '<div class="xl">—</div><p>Nenhum título tem dados para calcular o líquido.</p>'}${foraDoNumero()}
 <div class="comp"><div><small>Bruto${dados.foraDoTotal.bruto ? ' (só os com cálculo)' : ''}</small><b>${somado(t.bruto)}</b></div><div><small>Imposto</small><b>${somado(t.imposto)}</b></div><div><small>Custódia</small><b>${somado(t.custodia)}</b></div><div><small>No vencimento (estimativa)${abertosParciais().some((l) => l.noVencimento === null) ? ', sem os de dados faltando' : ''}</small><b>${dados.abertas.length || abertosParciais().some((l) => l.noVencimento !== null) ? R(t.noVencimento) : '—'}</b></div></div></article>
 <article class="card vence"><h2>O que vence logo</h2>${venceLogo()}</article>
+<article class="card troca"><h2>Devo trocar algum?</h2>${cartaoTroca()}</article>
 ${evolucao(grupos)}
 ${cartaoPatrimonio()}
-<article class="card troca"><h2>Devo trocar algum?</h2>${cartaoTroca()}</article>
 ${avisoEncerrados()}
 ${avisosDosTitulos()}
 ${alertaFGC()}

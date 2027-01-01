@@ -119,7 +119,7 @@ export const faltando = (linha) => [...OBRIGATORIOS.filter((campo) => linha[camp
 
 // Título sem algum dado da conta: guardado como veio, fora das contas, para completar depois.
 export function guardarIncompleto(linha) {
-  const limpa = Object.fromEntries(Object.entries(linha).filter(([k, v]) => v !== undefined && !['posicao', 'mesmoTitulo', 'naoLidos', 'doGuardado'].includes(k)
+  const limpa = Object.fromEntries(Object.entries(linha).filter(([k, v]) => v !== undefined && !['posicao', 'mesmoTitulo', 'respostaIncompleto', 'naoLidos', 'doGuardado'].includes(k)
     && (k !== 'juros' || perguntaJuros(linha))));
   return { nome: semNome(linha), instituicao: SEM_BANCO, ...limpa, incompleto: true };
 }
@@ -224,7 +224,7 @@ export function mesclar(guardados, linhas, hoje = new Date().toISOString().slice
   const prontas = linhas.map((linha, i) => {
     const motivo = deFora(linha) ? 'o painel não calcula Tesouro com juros semestrais, Renda+ nem Educa+' : naoSuportado(linha);
     if (motivo) throw new Error(`${linha.nome ?? semNome(linha)}: ${motivo}.`);
-    const limpa = Object.fromEntries(Object.entries(linha).filter(([k, v]) => v !== undefined && !['juros', 'posicao', 'mesmoTitulo', 'naoLidos', 'doGuardado'].includes(k)));
+    const limpa = Object.fromEntries(Object.entries(linha).filter(([k, v]) => v !== undefined && !['juros', 'posicao', 'mesmoTitulo', 'respostaIncompleto', 'naoLidos', 'doGuardado'].includes(k)));
     if (!['cdi', 'selic'].includes(limpa.indexador)) delete limpa.adicional;
     limpa.instituicao ??= SEM_BANCO;
     return { limpa, posicao: linha.posicao ?? i + 1, escolha: linha.mesmoTitulo, alvo: -1, candidatos: [] };
@@ -332,8 +332,23 @@ function fundir(guardado, novo) {
   return { acao: antigo ? 'antigo' : 'atualiza', titulo: comHistorico({ ...velho, ...atual }, pontosDe(velho, atual)) };
 }
 
+// Mesma data de extrato e outro valor: pode ser o arquivo corrigido ou um segundo título. Só a pessoa sabe.
+const conflita = (guardado, novo) => novo.valorExtrato !== undefined && (pontosDe(guardado).some((p) => p.data === novo.dataExtrato && p.valor !== novo.valorExtrato)
+  || (guardado.extratoData === novo.extratoData && guardado.valorExtrato !== undefined && guardado.valorExtrato !== novo.valorExtrato));
+const distancia = (a, b) => Math.abs((a.valorExtrato ?? 0) - (b.valorExtrato ?? 0));
+
+// Era o mesmo título: o valor do arquivo novo passa a ser o daquela data.
+function corrigirValor({ titulo }, novo) {
+  if (novo.valorExtrato !== undefined && novo.dataExtrato) {
+    if (titulo.dataExtrato === novo.dataExtrato) titulo.valorExtrato = novo.valorExtrato;
+    if (titulo.historico) titulo.historico = titulo.historico.map((p) => (p.data === novo.dataExtrato ? { ...p, valor: novo.valorExtrato } : p));
+  }
+  return { acao: 'atualiza', titulo };
+}
+
 // O que fica guardado depois de importar: "r" é o resultado de mesclar; "incompletos", as linhas que ficaram sem dados.
-export function juntarImportacao(separados, r, incompletos) {
+// "respostas": por linha incompleta, 'novo' ou o valor guardado que é o mesmo título. "dois": por detalhe, não juntar.
+export function juntarImportacao(separados, r, incompletos, respostas = [], dois = []) {
   const lista = [...separados];
   const usados = new Set();
   const candidatos = (novo) => lista.map((t, k) => k).filter((k) => !usados.has(k) && lista[k]?.incompleto && !erroIncompleto(lista[k]) && mesmoIncompleto(lista[k], novo));
@@ -345,25 +360,34 @@ export function juntarImportacao(separados, r, incompletos) {
   });
   const linhas = incompletos.map((novo, n) => {
     if (exatos[n] >= 0) return { acao: 'igual' };
-    const iguais = candidatos(novo).sort((a, b) => (lista[b].extratoData ?? '').localeCompare(lista[a].extratoData ?? ''));
-    if (!iguais.length) {
-      usados.add(lista.push(novo) - 1);
-      return { acao: 'novo' };
+    const iguais = candidatos(novo).sort((a, b) => distancia(lista[a], novo) - distancia(lista[b], novo)
+      || (lista[b].extratoData ?? '').localeCompare(lista[a].extratoData ?? ''));
+    const guardar = () => { usados.add(lista.push(novo) - 1); return { acao: 'novo' }; };
+    if (!iguais.length) return guardar();
+    const livres = iguais.filter((k) => !conflita(lista[k], novo));
+    let k = livres[0], opcoes;
+    if (k === undefined) {
+      opcoes = iguais.map((i) => lista[i].valorExtrato);
+      if (respostas[n] === 'novo') return { ...guardar(), opcoes };
+      k = iguais.find((i) => String(lista[i].valorExtrato) === respostas[n]);
+      if (k === undefined) return { acao: 'perguntar', opcoes };
     }
-    const { acao, titulo } = fundir(lista[iguais[0]], novo);
-    lista[iguais[0]] = titulo;
-    usados.add(iguais[0]);
-    return { acao, outros: iguais.length - 1 };
+    const junto = opcoes ? corrigirValor(fundir(lista[k], novo), novo) : fundir(lista[k], novo);
+    lista[k] = junto.titulo;
+    usados.add(k);
+    return { acao: junto.acao, outros: livres.length > 1 ? livres.length - 1 : 0, ...(opcoes && { opcoes }) };
   });
   // O título que agora veio completo toma o lugar do registro incompleto (um para cada).
   let titulos = r.titulos;
-  const absorvidos = [], parecidos = [], saem = new Set();
+  const absorvidos = [], mantidos = [], parecidos = [], saem = new Set();
   r.detalhes.forEach((d, detalhe) => {
-    const iguais = candidatos(d.depois);
+    const iguais = candidatos(d.depois).sort((a, b) => distancia(lista[a], d.depois) - distancia(lista[b], d.depois));
     if (!iguais.length) return;
     // Já havia o título nas contas: pode ser outra compra igual. Não some sozinho.
     if (d.acao !== 'novo') { parecidos.push({ detalhe, quantos: iguais.length, nome: lista[iguais[0]].nome }); return; }
     const velho = lista[iguais[0]];
+    // A pessoa disse que são dois títulos: o incompleto fica.
+    if (dois[detalhe]) { mantidos.push({ detalhe, nome: velho.nome }); return; }
     usados.add(iguais[0]);
     saem.add(iguais[0]);
     const pontos = pontosDe(velho, d.depois);
@@ -373,5 +397,5 @@ export function juntarImportacao(separados, r, incompletos) {
     absorvidos.push({ detalhe, nome: velho.nome });
     if (iguais.length > 1) parecidos.push({ detalhe, quantos: iguais.length - 1, nome: velho.nome });
   });
-  return { titulos, separados: lista.filter((_, k) => !saem.has(k)), linhas, absorvidos, parecidos };
+  return { titulos, separados: lista.filter((_, k) => !saem.has(k)), linhas, absorvidos, mantidos, parecidos };
 }

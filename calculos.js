@@ -564,7 +564,8 @@ function brutoPassado(t, data, hoje, indices, deHoje) {
   const depois = conhecidos.find(([dia]) => dia > data) ?? (deHoje && (conhecidos.length || deHoje.fonte) ? [hoje, deHoje.bruto] : null);
   const ate = menor(data, t.vencimento);
   if (ate <= t.inicio) return { bruto: t.aplicado, doExtrato: false };
-  if (depois) return { bruto: entre(antes ?? [t.inicio, t.aplicado], depois, ate), doExtrato: false };
+  // Os dois lados iguais: o mês só repete o último extrato.
+  if (depois) return { bruto: entre(antes ?? [t.inicio, t.aplicado], depois, ate), doExtrato: false, ...(antes?.[1] === depois[1] && { repetidoDe: antes[0] }) };
   // Depois do último valor conhecido, cresce pela taxa a partir dele.
   const base = antes ? { ...t, inicio: antes[0], aplicado: antes[1] } : t;
   return { bruto: centavos(brutoEm(base, ate, indices)), doExtrato: false };
@@ -586,7 +587,10 @@ export function evolucaoPatrimonio(titulos, hoje, indices) {
   const mes = (data, valores) => {
     const soma = (f) => centavos(valores.reduce((s, v) => s + f(v), 0));
     const aplicado = soma((v) => v.aplicado), bruto = soma((v) => v.bruto);
-    return { data, titulos: valores.length, doExtrato: valores.filter((v) => v.doExtrato).length, aplicado, bruto, ganho: centavos(bruto - aplicado) };
+    const repetidos = valores.filter((v) => v.repetidoDe).map((v) => v.repetidoDe).sort();
+    return { data, titulos: valores.length, doExtrato: valores.filter((v) => v.doExtrato).length, repetidos: repetidos.length,
+      // Só há um mês a citar quando todos repetem o mesmo.
+      repetidoDe: repetidos[0]?.slice(0, 7) === repetidos.at(-1)?.slice(0, 7) ? repetidos[0] ?? null : null, aplicado, bruto, ganho: centavos(bruto - aplicado) };
   };
   const passados = datas.map((data) => mes(data, titulos
     .filter((t) => t.inicio <= data && t.vencimento >= data && !(t.resgatado && t.resgatado <= data))
@@ -596,6 +600,12 @@ export function evolucaoPatrimonio(titulos, hoje, indices) {
   // Valor de extrato ou preço velho: a data do mais antigo aparece na tela.
   return [...passados, { ...atual, oficial: fontes.filter((f) => f.origem === 'preço oficial').length,
     antigo: fontes.map((f) => f.data).filter((dia) => dadoVelho(dia, hoje)).sort()[0] ?? null }];
+}
+
+// Ganho e rendimento ao ano de um item de porInstituicao, na mesma data e com o mesmo líquido da comparação com o CDI.
+export function doPeriodo({ aplicado, liquidoComparado, inicio, data }) {
+  const dias = Math.max(diasCorridos(inicio, data), 0);
+  return { ganho: centavos(liquidoComparado - aplicado), dias, aa: anual(aplicado, liquidoComparado, dias) };
 }
 
 // Um grupo por instituição onde o dinheiro está, com os títulos e as somas.

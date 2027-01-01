@@ -130,9 +130,14 @@ export function corrigirTitulo(antes, id, campos) {
   const novo = Object.fromEntries(Object.entries({ ...velho, ...resto }).filter(([, v]) => v !== undefined));
   if (!['cdi', 'selic'].includes(novo.indexador)) delete novo.adicional;
   if (novo.valorExtrato === undefined) delete novo.dataExtrato;
-  // O valor ou a data do extrato foi corrigido: o ponto errado sai do histórico.
-  if (novo.historico && (novo.valorExtrato !== velho.valorExtrato || novo.dataExtrato !== velho.dataExtrato)) {
-    novo.historico = novo.historico.filter((p) => p.data !== velho.dataExtrato);
+  if (novo.valorExtrato !== velho.valorExtrato || novo.dataExtrato !== velho.dataExtrato) {
+    const outros = (novo.historico ?? []).filter((p) => p.data !== velho.dataExtrato);
+    // No mesmo mês é correção: o ponto errado sai. Em outro mês, o valor antigo continua no histórico.
+    if (!novo.dataExtrato || novo.dataExtrato.slice(0, 7) === velho.dataExtrato?.slice(0, 7)) {
+      if (novo.historico) novo.historico = outros;
+    } else if (velho.valorExtrato && velho.dataExtrato) {
+      novo.historico = [...outros, { data: velho.dataExtrato, valor: velho.valorExtrato }].sort((a, b) => a.data.localeCompare(b.data));
+    }
   }
   const perguntar = ['Tesouro IPCA+', 'Tesouro Prefixado'];
   if (juros === true || (perguntar.includes(novo.tipo) && !perguntar.includes(velho.tipo) && juros !== false)) {

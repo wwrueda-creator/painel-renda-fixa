@@ -69,13 +69,20 @@ export function escalaCDI(valores, folga) {
 }
 
 // De onde vem o valor de um mês no quadro do patrimônio.
-export function origemDoMes({ titulos, doExtrato, oficial = 0, antigo }) {
+const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+export const nomeDoMes = (data) => `${MESES[Number(data.slice(5, 7)) - 1]}/${data.slice(2, 4)}`;
+export function origemDoMes({ titulos, doExtrato, oficial = 0, antigo, repetidos = 0, repetidoDe }) {
   if (!titulos) return 'sem títulos';
+  if (repetidos === titulos) return repetidoDe ? `repete o extrato de ${nomeDoMes(repetidoDe)}` : 'repete os últimos extratos';
   const origem = doExtrato === titulos ? 'extrato' : doExtrato ? `${doExtrato} de ${titulos} do extrato` : oficial ? '' : 'estimado';
   const comPreco = [origem, oficial ? `${oficial} pelo preço oficial` : ''].filter(Boolean).join(' · ');
   return antigo ? `${comPreco} antigo, de ${D(antigo)}` : comPreco;
 }
 
 // A confirmação de "apagar os incompletos" diz o que vai embora.
-export const textoApagarIncompletos = (lista) => `Apagar de vez estes ${lista.length} registro(s) com dados faltando? Atenção: não são só repetições, todos saem, inclusive os mais novos.\n\n${lista
+export const textoApagarIncompletos = (lista) => `${lista.length === 1 ? 'Apagar de vez este registro com dados faltando?'
+  : `Apagar de vez estes ${lista.length} registros com dados faltando? Atenção: não são só repetições, todos saem, inclusive os mais novos.`}\n\n${lista
   .map((t) => `• ${t.nome ?? 'Sem nome'} (${t.instituicao ?? 'sem instituição'}${Number.isFinite(t.aplicado) ? `, aplicado ${R(t.aplicado)}` : Number.isFinite(t.valorExtrato) ? `, no extrato ${R(t.valorExtrato)}` : ''}${typeof t.extratoData === 'string' ? `, extrato de ${D(t.extratoData)}` : ''})`).join('\n')}\n\nOs títulos completos ficam. Sem uma cópia, não há como recuperar: se quiser, salve uma antes em Importar.`;
+
+// Para juntar frases sem ficar ".;" no fim.
+export const semPontoFinal = (texto) => texto.replace(/\.+$/, '');
