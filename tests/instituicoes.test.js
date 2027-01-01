@@ -1,7 +1,7 @@
 // Dados FALSOS. Cartões por instituição, comparação com o CDI e histórico dos extratos.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { carteira, contraCDI, serie, serieCDI, porInstituicao, brutoEm, resultado, evolucaoCDI, acimaDoCDI, parecer, equivalenteIsento, parcial } from '../calculos.js';
+import { carteira, contraCDI, serie, serieCDI, porInstituicao, brutoEm, resultado, evolucaoCDI, acimaDoCDI, parecer, equivalenteIsento, parcial, evolucaoPatrimonio } from '../calculos.js';
 import { lerImportacao, mesclar, completarComGuardado } from '../importacao.js';
 import { abrir, apagarIncompletos, CHAVES } from '../armazenamento.js';
 
@@ -176,4 +176,26 @@ test('apagar os incompletos não mexe nos títulos completos nem nos guardados c
   assert.equal(apagarIncompletos(loja, abrir(loja)), 2);
   assert.deepEqual(abrir(loja).titulos, [bom]);
   assert.deepEqual(abrir(loja).separados.map((s) => s.titulo.nome), ['com problema']);
+});
+
+test('patrimônio mês a mês: soma o que existia em cada fim de mês', () => {
+  const dois = [{ id: 't1', ...base, inicio: '2026-10-10' }, { id: 't2', ...base, nome: 'B', aplicado: 2000, inicio: '2026-11-20' }];
+  const meses = evolucaoPatrimonio(dois, hoje, indices);
+  assert.deepEqual(meses.map((m) => [m.data, m.aplicado, m.titulos]), [['2026-10-31', 1000, 1], ['2026-11-30', 3000, 2], ['2026-12-31', 3000, 2]]);
+  assert.ok(meses[1].bruto > 3000 && meses[1].ganho === Math.round((meses[1].bruto - 3000) * 100) / 100);
+  assert.equal(meses[0].doExtrato, 0);
+});
+
+test('patrimônio mês a mês: usa o extrato do mês e termina igual ao total de hoje', () => {
+  const t = { id: 't1', ...base, inicio: '2026-10-10', historico: [{ data: '2026-11-28', valor: 1500 }], valorExtrato: 1600, dataExtrato: '2026-12-30' };
+  const meses = evolucaoPatrimonio([t], hoje, indices);
+  assert.deepEqual(meses.map((m) => [m.data.slice(0, 7), m.doExtrato]), [['2026-10', 0], ['2026-11', 1], ['2026-12', 1]]);
+  assert.equal(meses[1].bruto, 1500);
+  assert.equal(meses.at(-1).bruto, carteira([t], hoje, indices).totais.bruto);
+});
+
+test('patrimônio mês a mês: título resgatado ou vencido sai da soma', () => {
+  const t = [{ id: 't1', ...base, inicio: '2026-10-10', resgatado: '2026-12-05' }, { id: 't2', ...base, nome: 'B', inicio: '2026-10-10', vencimento: '2026-11-16' }];
+  assert.deepEqual(evolucaoPatrimonio(t, hoje, indices).map((m) => m.titulos), [2, 1, 0]);
+  assert.deepEqual(evolucaoPatrimonio([], hoje, indices), []);
 });

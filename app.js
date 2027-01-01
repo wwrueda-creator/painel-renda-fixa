@@ -384,6 +384,34 @@ ${grupo('▼ Rendem menos que o CDI: avaliar substituição', 'down', (v) => v <
   return `<article class="card"><h2>Evolução de cada ativo contra o CDI</h2>${quadros}${deFora}</article>`;
 }
 
+// ---------- Patrimônio total mês a mês ----------
+const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const nomeDoMes = (data) => `${MESES[Number(data.slice(5, 7)) - 1]}/${data.slice(2, 4)}`;
+const emMil = (v) => (v >= 1e6 ? `${(v / 1e6).toFixed(2).replace('.', ',')} mi` : v >= 1000 ? `${Math.round(v / 1000)} mil` : String(Math.round(v)));
+
+const semCentavos = (v) => v.toLocaleString('pt-BR', { maximumFractionDigits: 0 });
+function cartaoPatrimonio() {
+  const meses = c.evolucaoPatrimonio(titulos, hoje, indices).slice(-12);
+  if (!meses.length) return '';
+  const W = 340, H = 220, TP = 20, B = 22;
+  const maximo = Math.max(...meses.map((m) => Math.max(m.bruto, m.aplicado))) || 1;
+  const y = (v) => TP + (1 - v / maximo) * (H - TP - B);
+  const passo = W / Math.max(meses.length, 6), larg = Math.min(passo - 6, 40);
+  const barras = meses.map((m, k) => {
+    const x = k * passo + (passo - larg) / 2, meio = x + larg / 2, base = Math.min(m.aplicado, m.bruto);
+    const estimado = m.doExtrato < m.titulos;
+    return `<g opacity="${estimado ? 0.65 : 1}"><title>${nomeDoMes(m.data)}: ${R(m.bruto)}</title><rect x="${x}" y="${y(base)}" width="${larg}" height="${H - B - y(base)}" fill="var(--borda)"/>
+${m.bruto > m.aplicado ? `<rect x="${x}" y="${y(m.bruto)}" width="${larg}" height="${Math.max(y(base) - y(m.bruto), 2)}" fill="var(--up)"/>` : ''}</g>
+<text class="v" x="${meio}" y="${y(Math.max(m.bruto, base)) - 5}" text-anchor="middle">${emMil(m.bruto)}</text><text x="${meio}" y="${H - 7}" text-anchor="middle">${nomeDoMes(m.data)}</text>`;
+  }).join('');
+  const fora = dados.parciais.length;
+  return `<article class="card patrimonio"><h2>Evolução do patrimônio, mês a mês (valor bruto)</h2>
+<p class="chaves-p"><span class="chave"><i style="background:var(--borda)"></i>aplicado</span><span class="chave"><i style="background:var(--up)"></i>ganho</span></p>
+<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(meses.map((m) => `${nomeDoMes(m.data)}: ${R(m.bruto)}`).join('; '))}">${barras}<line x1="0" x2="${W}" y1="${H - B}" y2="${H - B}" stroke="var(--bd)"/></svg>
+<table class="meses"><thead><tr><th>Mês</th><th>Aplicado</th><th>Patrimônio</th><th>Ganho</th></tr></thead><caption>em reais, sem os centavos</caption><tbody>${[...meses].reverse().map((m) => `<tr><td>${nomeDoMes(m.data)}<small>${m.doExtrato === m.titulos ? 'extrato' : m.doExtrato ? `${m.doExtrato} de ${m.titulos} do extrato` : 'estimado'}</small></td><td>${semCentavos(m.aplicado)}</td><td><b>${semCentavos(m.bruto)}</b></td><td>${semCentavos(m.ganho)}</td></tr>`).join('')}</tbody></table>
+<p class="leg">A barra cresce com o rendimento e também com o dinheiro novo aplicado. Barras mais claras têm valores estimados pela taxa; cada mês que você importar passa a usar o valor do extrato.${fora ? ` ${fora} título(s) com dados faltando não entram.` : ''}</p></article>`;
+}
+
 // ---------- Parecer técnico ----------
 const ACOES = {
   substituir: ['down', '▼ Substituir'], naoRenovar: ['down', '▼ Não renovar no vencimento'], reserva: ['atencao', '◆ Manter só o que for reserva'],
@@ -672,6 +700,7 @@ ${resumoRapido()}
 ${semAbertos() || `<article class="card"><h2>Quanto ganhei · líquido estimado se resgatar hoje</h2>${totalInvestido()}${t.aplicado ? `<div class="xl${R(t.liquido).length > 15 ? ' longo' : ''}">${R(t.liquido)}</div><p>${delta(t.liquido - t.aplicado)} sobre ${R(t.aplicado)} aplicados${dados.foraDoTotal.quantos ? ' (só os títulos com cálculo)' : ''}</p>` : '<div class="xl">—</div><p>Nenhum título tem dados para calcular o líquido.</p>'}${foraDoNumero()}
 <div class="comp"><div><small>Bruto</small><b>${R(t.bruto)}</b></div><div><small>Imposto</small><b>${R(t.imposto)}</b></div><div><small>Custódia</small><b>${R(t.custodia)}</b></div><div><small>No vencimento (estimativa)${abertosParciais().some((l) => l.noVencimento === null) ? ', sem os de dados faltando' : ''}</small><b>${dados.abertas.length || abertosParciais().some((l) => l.noVencimento !== null) ? R(t.noVencimento) : '—'}</b></div></div></article>
 ${evolucao(grupos)}
+${cartaoPatrimonio()}
 <div class="topo">
 <article class="card troca"><h2>Devo trocar algum?</h2>${cartaoTroca()}</article>
 <article class="card vence"><h2>O que vence logo</h2>${venceLogo()}</article>
