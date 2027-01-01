@@ -274,7 +274,12 @@ const valorMedio = (a, b) => (Math.abs(b - a) < 0.01 ? a : (b - a) / Math.log(b 
 // A custódia do Tesouro é uma estimativa: 0,20% ao ano sobre o valor médio do período, proporcional aos dias.
 // Com "mercado", o Tesouro em aberto usa o preço oficial ou o do extrato.
 function posicoes(titulos, data, indices, mercado = false) {
-  const fontes = titulos.map((t) => (mercado && ehTesouro(t) && data < t.vencimento ? valorDeMercado(t, data, indices) : null));
+  const fontes = titulos.map((t) => {
+    if (!mercado || data >= t.vencimento) return null;
+    if (ehTesouro(t)) return valorDeMercado(t, data, indices);
+    // CDB, LCI e LCA: vale o número que o banco mostrou no último extrato.
+    return t.valorExtrato && data >= t.dataExtrato ? { origem: 'extrato', data: t.dataExtrato, valor: t.valorExtrato } : null;
+  });
   const brutos = titulos.map((t, k) => {
     if (fontes[k]?.valor) return fontes[k].valor;
     return data > t.inicio ? brutoEm(t, menor(data, t.vencimento), indices) : t.aplicado;
@@ -393,8 +398,8 @@ export function carteira(titulos, hoje, indices, incompletos = []) {
   const comLiquido = parciais.filter((l) => !l.encerrado && l.liquido !== null);
   const semLiquido = parciais.filter((l) => !l.encerrado && l.liquido === null);
   const soma = (f, g) => centavos(abertas.reduce((s, l) => s + f(l), 0) + comLiquido.reduce((s, l) => s + g(l), 0));
-  const garantia = fgc([...abertas.map((l) => ({ tipo: l.tipo, instituicao: l.instituicao, valor: l.hoje.bruto })),
-    ...parciais.filter((l) => !l.encerrado).map((l) => ({ tipo: l.tipo, instituicao: l.instituicao ?? 'Não informada', valor: l.bruto ?? l.aplicado ?? 0 }))]);
+  const garantia = fgc([...abertas.map((l) => ({ tipo: l.tipo, instituicao: l.emissor ?? l.instituicao, valor: l.hoje.bruto })),
+    ...parciais.filter((l) => !l.encerrado).map((l) => ({ tipo: l.tipo, instituicao: l.emissor ?? l.instituicao ?? 'Não informada', valor: l.bruto ?? l.aplicado ?? 0 }))]);
   return {
     linhas,
     abertas,
@@ -415,8 +420,8 @@ export function carteira(titulos, hoje, indices, incompletos = []) {
       bruto: centavos(semLiquido.reduce((s, l) => s + (l.bruto ?? 0), 0)),
     },
     fgc: garantia,
-    fgcVencimento: fgcNoVencimento(abertos, indices, garantia.acimaDoLimite),
-    fgcTetoVencimento: garantia.acimaDoTetoGlobal ? null : tetoNoVencimento(abertos, indices),
+    fgcVencimento: fgcNoVencimento(abertos.map(doEmissor), indices, garantia.acimaDoLimite),
+    fgcTetoVencimento: garantia.acimaDoTetoGlobal ? null : tetoNoVencimento(abertos.map(doEmissor), indices),
   };
 }
 
@@ -431,25 +436,89 @@ export function proximos(abertas) {
 export const venceuHaPouco = (encerradas) =>
   encerradas.filter((l) => !l.resgatado && -l.venc.dias <= REGRAS.venceuHaPoucoDias);
 
-// Pontos [data, rendimento líquido acumulado em %] no fim de cada mês, até hoje.
+// Valores que o banco mostrou ao longo do tempo: extratos antigos e o atual.
+const extratos = (t) => new Map([...(t.historico ?? []), ...(t.valorExtrato && t.dataExtrato ? [{ data: t.dataExtrato, valor: t.valorExtrato }] : [])]
+  .map((p) => [p.data, p.valor]));
+
+// Pontos [data, rendimento líquido acumulado em %] no fim de cada mês, em cada extrato e hoje.
 export function serie(t, hoje, indices, todos = [t]) {
   const fim = menor(hoje, t.vencimento);
-  const datas = [];
+  const datas = new Set();
   const d = new Date(tempo(t.inicio));
   for (let mes = d.getUTCMonth() + 1; ; mes += 1) {
     const ultimoDia = new Date(Date.UTC(d.getUTCFullYear(), mes, 0)).toISOString().slice(0, 10);
     if (ultimoDia >= fim) break;
-    if (ultimoDia > t.inicio) datas.push(ultimoDia);
+    if (ultimoDia > t.inicio) datas.add(ultimoDia);
   }
-  if (fim > t.inicio) datas.push(fim);
+  if (fim > t.inicio) datas.add(fim);
+  const vistos = extratos(t);
+  for (const data of vistos.keys()) if (data > t.inicio && data <= fim) datas.add(data);
   // A isenção do Selic é dividida com os outros títulos que estavam na carteira em cada data (como na tabela).
   const naCarteira = (data) => todos.filter((o) => o === t || (data === hoje ? !encerrado(o, hoje)
     : o.inicio < data && o.vencimento >= data && !(o.resgatado && o.resgatado <= data)));
-  return [[t.inicio, 0], ...datas.map((data) => {
-    const juntos = naCarteira(data);
-    return [data, (posicoes(juntos, data, indices, data === fim)[juntos.indexOf(t)].liquido / t.aplicado - 1) * 100];
+  return [[t.inicio, 0], ...[...datas].sort().map((data) => {
+    const doBanco = vistos.get(data);
+    const juntos = naCarteira(data).map((o) => (o === t && doBanco ? { ...o, valorExtrato: doBanco, dataExtrato: data, quantidade: undefined } : o));
+    const k = naCarteira(data).indexOf(t);
+    return [data, (posicoes(juntos, data, indices, data === fim || Boolean(doBanco))[k].liquido / t.aplicado - 1) * 100];
   })];
 }
+
+// A referência de todos: um CDB de 100% do CDI aplicado na mesma data, já sem o imposto.
+const referencia = (inicio) => ({ id: 'cdi', nome: 'CDI', tipo: 'CDB', aplicado: 10000, inicio, vencimento: DATA_MAXIMA, indexador: 'cdi', taxa: 1 });
+export const serieCDI = (inicio, hoje, indices) => serie(referencia(inicio), hoje, indices);
+
+// Ganho líquido do título como porcentagem do ganho líquido da referência (100 = igual ao CDI).
+export function contraCDI(aplicado, liquido, inicio, data, indices) {
+  if (!inicio || liquido === null || !aplicado || diasCorridos(inicio, data) < REGRAS.diasMinimosParaAnualizar) return null;
+  const ref = referencia(inicio);
+  const bruto = brutoEm(ref, data, indices);
+  const ganho = resultado({ tipo: 'CDB', aplicado: ref.aplicado, bruto, inicio, data }).liquido / ref.aplicado - 1;
+  return ganho > 0 ? ((liquido / aplicado - 1) / ganho) * 100 : null;
+}
+
+// A linha do título (rendimento líquido acumulado) vista como porcentagem do CDI em cada data.
+export const evolucaoCDI = (pontos, aplicado, inicio, indices) => pontos
+  .map(([data, v]) => [data, contraCDI(aplicado, aplicado * (1 + v / 100), inicio, data, indices)])
+  .filter(([, v]) => v !== null);
+
+// Em reais: líquido do título menos o que a referência teria deixado.
+export function acimaDoCDI(aplicado, liquido, inicio, data, indices) {
+  if (!inicio || liquido === null || !aplicado) return null;
+  const ref = referencia(inicio);
+  const r = resultado({ tipo: 'CDB', aplicado: ref.aplicado, bruto: brutoEm(ref, data, indices), inicio, data });
+  return liquido - aplicado * (r.liquido / ref.aplicado);
+}
+
+// Um grupo por instituição onde o dinheiro está, com os títulos e as somas.
+export function porInstituicao(dados, indices, hoje) {
+  const item = (l, v) => {
+    const data = v.data && v.data < hoje ? v.data : hoje;
+    return { id: l.id, nome: l.nome ?? 'Sem nome', instituicao: l.instituicao ?? 'Não informada', emissor: l.emissor ?? null, tipo: l.tipo ?? null,
+      indexador: l.indexador, taxa: l.taxa, adicional: l.adicional, inicio: l.inicio ?? null, vencimento: l.vencimento ?? null,
+      liquidez: l.liquidez, carencia: l.carencia, ...v, data, cdi: contraCDI(v.aplicado, v.liquido, l.inicio, data, indices),
+      acima: acimaDoCDI(v.aplicado, v.liquido, l.inicio, data, indices) };
+  };
+  const itens = [
+    ...dados.abertas.map((l) => item(l, { aplicado: l.aplicado, bruto: l.hoje.bruto, imposto: centavos(l.hoje.ir + l.hoje.iof),
+      custodia: l.hoje.custodia, liquido: l.hoje.liquido, data: l.hoje.fonte?.data, origem: l.hoje.fonte?.origem ?? 'estimativa' })),
+    ...dados.parciais.filter((l) => !l.encerrado).map((l) => item(l, { aplicado: l.aplicado, bruto: l.bruto, imposto: l.imposto,
+      custodia: l.custodia, liquido: l.liquido, data: l.dataExtrato, origem: l.fonte, incompleto: true })),
+  ];
+  const grupos = new Map();
+  for (const i of itens) {
+    const chave = chaveBanco(i.instituicao);
+    if (!grupos.has(chave)) grupos.set(chave, { nome: i.instituicao, itens: [] });
+    grupos.get(chave).itens.push(i);
+  }
+  const soma = (lista, campo) => centavos(lista.reduce((s, i) => s + (i[campo] ?? 0), 0));
+  return [...grupos.values()].map((g) => ({ ...g, aplicado: soma(g.itens, 'aplicado'), bruto: soma(g.itens, 'bruto'),
+    liquido: soma(g.itens, 'liquido'), semLiquido: g.itens.filter((i) => i.liquido === null).length }))
+    .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+}
+
+// O FGC garante por quem emitiu o título; sem essa informação, pela instituição onde está.
+const doEmissor = (t) => (t.emissor ? { ...t, instituicao: t.emissor } : t);
 
 // Limites para pegar taxa digitada errada (não são regra de imposto nem de taxa).
 export const LIMITES_TAXA = { cdi: [0.5, 2], selic: [0.5, 2], pre: [0.01, 0.4], ipca: [0, 0.2] };
@@ -505,7 +574,7 @@ export function compararOferta(linhas, oferta, hoje, indices) {
     if (aliquotaNova) avisos.push(`considerando a compra em ${dataCompra.split('-').reverse().join('/')} (próximo dia útil), já com IR de ${Math.round(aliquotaNova * 100)}%`);
     if (minimo && oferta.vencimento < somarMeses(dataCompra, minimo)) avisos.push(`prazo menor que o mínimo de ${minimo} meses para ${oferta.tipo}`);
     const banco = chaveBanco(oferta.instituicao);
-    const outros = abertas.filter((o) => o.id !== l.id && chaveBanco(o.instituicao) === banco && REGRAS.fgc.cobertos.includes(o.tipo));
+    const outros = abertas.filter((o) => o.id !== l.id && chaveBanco(o.emissor ?? o.instituicao) === banco && REGRAS.fgc.cobertos.includes(o.tipo));
     const jaNoBanco = outros.reduce((s, o) => s + o.hoje.bruto, 0);
     const limite = REGRAS.fgc.porInstituicao;
     if (centavos(jaNoBanco + l.hoje.liquido) > limite) avisos.push(`passaria do limite do FGC em ${oferta.instituicao}`);
@@ -524,7 +593,7 @@ const TIPOS = ['CDB', 'LCI', 'LCA', 'Tesouro Selic', 'Tesouro IPCA+', 'Tesouro P
 // Nomes dos campos como a pessoa os vê na tela.
 const CAMPOS = { id: 'identificação', nome: 'nome', instituicao: 'instituição', tipo: 'tipo', indexador: 'rendimento', aplicado: 'aplicado',
   taxa: 'taxa', adicional: 'taxa extra', inicio: 'data da aplicação', vencimento: 'vencimento', emissao: 'data de emissão', liquidez: 'resgate antecipado',
-  carencia: 'carência', valorExtrato: 'valor no extrato', dataExtrato: 'data do valor do extrato', quantidade: 'quantidade', resgatado: 'data do resgate' };
+  carencia: 'carência', historico: 'histórico dos extratos', valorExtrato: 'valor no extrato', dataExtrato: 'data do valor do extrato', quantidade: 'quantidade', resgatado: 'data do resgate' };
 
 // Recusa uma cópia de segurança com dados errados, em vez de mostrar contas erradas.
 export function validarTitulos(titulos) {
@@ -547,6 +616,7 @@ export function validarTitulos(titulos) {
     if (t.carencia !== undefined && !dataValida(t.carencia)) falha('carencia');
     if (t.valorExtrato !== undefined && !(Number.isFinite(t.valorExtrato) && t.valorExtrato > 0)) falha('valorExtrato');
     if (t.valorExtrato !== undefined && !dataValida(t.dataExtrato)) falha('dataExtrato');
+    if (t.historico !== undefined && !(Array.isArray(t.historico) && t.historico.every((p) => dataValida(p?.data) && Number.isFinite(p.valor) && p.valor > 0))) falha('historico');
     if (t.quantidade !== undefined && !(Number.isFinite(t.quantidade) && t.quantidade > 0)) falha('quantidade');
     if (t.resgatado !== undefined && !dataValida(t.resgatado)) falha('resgatado');
   });
