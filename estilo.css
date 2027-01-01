@@ -56,3 +56,5 @@ ol.nomes{list-style:none;display:grid;grid-template-columns:repeat(auto-fill,min
 .quadro svg{display:block;width:100%;height:auto}.quadro text{fill:var(--mut);font-size:11px}.quadro .ref{stroke:var(--tx);stroke-width:1.5;stroke-dasharray:5 4;opacity:.8}
 ol.nomes small{display:block;color:var(--mut)}
 .parecer ul{padding-left:18px}.parecer li{margin-bottom:6px}ol.pareceres{list-style:none;padding:0}.pareceres li{border:1px solid var(--bd);border-radius:8px;padding:10px;margin-bottom:8px}.pareceres p{margin:2px 0;font-size:13px}.pareceres .up,.pareceres .down{white-space:normal}
+ul.arquivos{list-style:none;padding:0;margin-bottom:12px}.arquivos li{padding:6px 0;border-bottom:1px solid var(--bd)}.arquivos small{display:block}
+#gravar-todos{width:100%;min-height:48px;font-weight:700}

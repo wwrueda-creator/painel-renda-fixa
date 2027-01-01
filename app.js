@@ -556,7 +556,9 @@ async function abrirImportacao(arquivos) {
   if (lidos.length) {
     [pendente, ...fila] = ordenarPorData(lidos);
     total = lidos.length;
+    gravados = '';
     mostrar();
+    document.getElementById('gravar-tudo')?.scrollIntoView();
   }
   if (falhas.length) erroDeImportacao(`Não foi possível importar. ${falhas.join(' ')}`);
 }
@@ -598,23 +600,66 @@ function corrigir(controle) {
   tela.querySelector('#gravar').textContent = `Gravar ${gravaveis} título(s)${fila.length ? ' e ver o próximo arquivo' : ''}`;
 }
 
-function gravarImportacao() {
+// Grava o arquivo em conferência. Devolve null se ele ainda precisa de resposta, ou se você não confirmar os avisos.
+function gravarPendente() {
   const { avisos, pode } = estado();
-  if (!pode) return mostrar(); // algo mudou em outra aba: confira de novo
-  if (avisos.length && !confirm(`Ainda há aviso(s):\n\n${avisos.join('\n')}\n\nGravar mesmo assim?`)) return;
+  if (!pode) return null;
+  const nome = pendente.extrato.instituicao ?? 'arquivo sem instituição';
+  if (avisos.length && !confirm(`${nome}: ainda há aviso(s):\n\n${avisos.join('\n')}\n\nGravar mesmo assim?`)) return null;
+  if (ilegivel) throw new Error('Os dados guardados não puderam ser lidos; nada foi gravado por cima deles.');
+  const meus = guardado();
+  const dentro = numeradas().filter((l) => !deFora(l));
+  const completas = dentro.filter((l) => !faltando(l).length);
+  const incompletos = dentro.filter((l) => faltando(l).length).map(guardarIncompleto).filter((t) => !jaCompletado(meus.titulos, t));
+  const r = completas.length ? mesclar(meus.titulos, completas) : { titulos: meus.titulos, novos: 0, atualizados: 0 };
+  gravar(loja, meus, { titulos: r.titulos, separados: juntar(meus.separados.map((s) => s.titulo), incompletos) });
+  return { novos: r.novos, atualizados: r.atualizados, incompletos: incompletos.length };
+}
+
+const textoGravado = (r) => `Gravado: ${r.novos} novo(s), ${r.atualizados} atualizado(s)${r.incompletos ? `, ${r.incompletos} incompleto(s) (ver na Carteira)` : ''}.`;
+
+function gravarImportacao() {
   try {
-    if (ilegivel) throw new Error('Os dados guardados não puderam ser lidos; nada foi gravado por cima deles.');
-    const meus = guardado();
-    const dentro = numeradas().filter((l) => !deFora(l));
-    const completas = dentro.filter((l) => !faltando(l).length);
-    const incompletos = dentro.filter((l) => faltando(l).length).map(guardarIncompleto).filter((t) => !jaCompletado(meus.titulos, t));
-    const r = completas.length ? mesclar(meus.titulos, completas) : { titulos: meus.titulos, novos: 0, atualizados: 0 };
-    gravar(loja, meus, { titulos: r.titulos, separados: juntar(meus.separados.map((s) => s.titulo), incompletos) });
+    const r = gravarPendente();
+    if (!r) { if (!estado().pode) mostrar(); return; } // algo mudou em outra aba: confira de novo
     proximoArquivo();
-    document.getElementById('recado').textContent = `Gravado: ${r.novos} novo(s), ${r.atualizados} atualizado(s)${incompletos.length ? `, ${incompletos.length} incompleto(s) (ver na Carteira)` : ''}.`;
+    document.getElementById('recado').textContent = textoGravado(r);
   } catch (erro) {
     erroDeImportacao(`Não foi possível gravar. ${erro.message}`);
   }
+}
+
+// Um toque grava todos; para no primeiro que precisar de uma resposta sua.
+let gravados = '';
+function gravarTodos() {
+  const soma = { arquivos: 0, novos: 0, atualizados: 0, incompletos: 0 };
+  let falha = '';
+  try {
+    while (pendente) {
+      const r = gravarPendente();
+      if (!r) break;
+      soma.arquivos += 1;
+      for (const k of ['novos', 'atualizados', 'incompletos']) soma[k] += r[k];
+      pendente = fila.shift() ?? null;
+    }
+  } catch (erro) {
+    falha = ` Não foi possível gravar. ${erro.message}`;
+  }
+  if (!pendente) total = 0;
+  gravados = `${soma.arquivos} arquivo(s) gravado(s). ${textoGravado(soma)}${falha}${pendente && !falha ? ' O próximo precisa da sua resposta: confira abaixo e toque em Gravar.' : ''}`;
+  mostrar();
+  document.getElementById('gravar-tudo')?.scrollIntoView();
+}
+
+// No começo da tela: o que foi carregado e um botão só para gravar.
+function caixaGravar() {
+  if (!pendente) return gravados ? `<article class="card" id="gravar-tudo"><p role="status"><b>✓ ${esc(gravados)}</b></p><a class="mini" href="#resumo">Ver o Resumo</a></article>` : '';
+  const arquivos = [pendente, ...fila];
+  return `<article class="card" id="gravar-tudo"><h2>${arquivos.length} arquivo(s) carregado(s), ainda não gravado(s)</h2>
+<ul class="arquivos">${arquivos.map((a) => `<li><span><b>${esc(a.extrato.instituicao ?? 'instituição não lida')}</b><small>${a.linhas.length} título(s)${a.extrato.data ? ` · extrato de ${D(a.extrato.data)}` : ''}</small></span></li>`).join('')}</ul>
+${gravados ? `<p class="atencao" role="status">${esc(gravados)}</p>` : ''}
+<button class="acao" id="gravar-todos">Gravar todos os arquivos</button>
+<p class="leg">Quer conferir antes? Os títulos de cada arquivo estão mais abaixo.</p></article>`;
 }
 
 // ---------- Telas ----------
@@ -676,6 +721,7 @@ ${dados.parciais.length ? `<p class="leg">${dados.parciais.length} título(s) co
 
   importar() {
     return `${cabecalho('Importar')}
+${caixaGravar()}
 <article class="card"><h2>Importar extrato</h2><p>Envie o extrato ao Claude junto com o pedido pronto (botão abaixo) e abra aqui os arquivos que ele gerar (pode escolher vários; cada um é conferido em sua vez). Antes de enviar, cubra CPF, número de conta e nome. Nada é gravado antes da sua conferência.</p>
 <div class="botoes"><button class="acao" id="copiar-pedido">Copiar pedido</button>${campoArquivo('importar-arquivo', 'Arquivos de importação', true)}</div>
 <p id="recado-importar" class="atencao" role="alert"></p>
@@ -864,6 +910,7 @@ tela.addEventListener('click', (e) => {
   }
   if (e.target.id === 'copiar-pedido') copiarPedido();
   if (e.target.id === 'gravar') gravarImportacao();
+  if (e.target.id === 'gravar-todos') gravarTodos();
   if (e.target.id === 'descartar') proximoArquivo();
   if (e.target.id === 'remover-oferta') { remover(CHAVES.oferta); mostrar(); }
   if (e.target.dataset.apagarSeparado !== undefined) apagarGuardado(Number(e.target.dataset.apagarSeparado));
@@ -894,7 +941,7 @@ tela.addEventListener('submit', (e) => {
   }
 });
 
-addEventListener('hashchange', () => { mostrar(); scrollTo(0, 0); });
+addEventListener('hashchange', () => { gravados = ''; mostrar(); scrollTo(0, 0); });
 async function buscarDados() {
   // Arquivo ausente, cortado ou sem os campos conta como "não veio".
   const completo = (d) => c.dataValida(d?.data) && (typeof d.titulos === 'object' && d.titulos !== null
