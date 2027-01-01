@@ -246,7 +246,7 @@ const marca = (a) => `<em class="num" style="border-color:${a.cor}">${a.n}</em>`
 // Até meio ponto de diferença conta como igual.
 const situacaoCDI = (v) => (v === null ? null : v >= 100.5 ? { classe: 'up', texto: '▲ acima do CDI' }
   : v > 99.5 ? { classe: '', texto: '= igual ao CDI' } : { classe: 'down', texto: '▼ abaixo do CDI' });
-const semComparar = (a) => (!a.inicio ? 'falta a data da aplicação' : a.liquido === null ? 'faltam dados' : 'cedo para comparar');
+const semComparar = (a) => (!a.inicio ? 'falta a data da aplicação' : a.semData ? 'falta a data do valor no extrato' : a.liquido === null ? 'faltam dados' : 'cedo para comparar');
 
 function barrasCDI(itens, comNome = false) {
   const maximo = Math.max(130, ...itens.map((a) => a.cdi ?? 0));
@@ -304,7 +304,7 @@ function linhaDoAtivo(a) {
   const t = a.incompleto ? undefined : titulos.find((o) => o.id === a.id);
   const p = !t && abertosParciais().find((o) => (o.nome ?? 'Sem nome') === a.nome && (o.inicio ?? null) === a.inicio && o.aplicado === a.aplicado);
   const pontos = t ? c.serie(t, hoje, indices, titulos) : p ? c.linhaParcial(p, hoje, indices) : null;
-  return { pontos: pontos ? c.evolucaoCDI(pontos, a.aplicado, a.inicio, indices) : [], marcas: t ? [...(t.historico ?? []).map((x) => x.data), t.dataExtrato] : [] };
+  return { pontos: pontos ? c.evolucaoCDI(pontos, a.aplicado, a.inicio, indices, a.data) : [], marcas: t ? [...(t.historico ?? []).map((x) => x.data), t.dataExtrato] : [] };
 }
 
 // Um ativo ao lado do outro: a barra sai da linha do CDI, para cima ou para baixo.
@@ -668,6 +668,7 @@ ${semAbertos()}${anos.map((a) => `<article class="card"><h2>${a}</h2>${listaVenc
     const valor = (v) => (v === null ? '—' : R(v));
     const resultados = r ? `<article class="card"><h2>Manter ou trocar, na data de vencimento de cada título (estimativa)</h2><table class="tb"><thead><tr><th>Título</th><th>Manter</th><th>Trocar</th><th>Diferença</th></tr></thead><tbody>${r.linhas.map((l) => `<tr><td><b>${esc(l.nome)}</b><small>${esc(l.instituicao)} · ${D(l.vencimento)}</small>${l.avisos.length ? `<ul class="avisos">${l.avisos.map((a) => `<li>⚠ ${esc(a)}</li>`).join('')}</ul>` : ''}</td><td data-l="Manter">${R(l.manter)}</td><td data-l="Trocar">${valor(l.trocar)}</td><td data-l="Diferença">${l.diferenca === null ? 'não comparável' : delta(l.diferenca)}</td></tr>`).join('')}</tbody></table><p class="leg">“Trocar” resgata hoje, paga o imposto e aplica na oferta no próximo dia útil, até a mesma data.</p></article>` : '';
     return `${cabecalho('Comparação')}
+${ranking(ativos())}
 <article class="card"><h2>Oferta que você viu</h2>${oferta ? descricaoOferta(oferta) : ''}${erro ? aviso(`A oferta guardada não pôde ser usada. ${esc(erro)}`) : ''}<form id="oferta">
 <label>Instituição<input name="instituicao" required value="${esc(o.instituicao)}"></label>
 <label>Tipo<select name="tipo">${sel('CDB', o.tipo, 'CDB')}${sel('LCI', o.tipo, 'LCI')}${sel('LCA', o.tipo, 'LCA')}</select></label>
@@ -677,8 +678,7 @@ ${semAbertos()}${anos.map((a) => `<article class="card"><h2>${a}</h2>${listaVenc
 <button class="acao">Comparar</button></form><p id="erro-oferta" class="atencao" role="alert"></p></article>
 ${oferta && !vencidaAOferta(oferta) ? venceHoje() : ''}
 ${resultados}
-${dados.parciais.length ? `<p class="leg">${dados.parciais.length} título(s) com dados faltando não entram nas comparações nem nos gráficos.</p>` : ''}
-${ranking(ativos())}`;
+${dados.parciais.length ? `<p class="leg">${dados.parciais.length} título(s) com dados faltando não entram nas comparações nem nos gráficos.</p>` : ''}`;
   },
 
   importar() {

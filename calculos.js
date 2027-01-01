@@ -478,7 +478,9 @@ export function contraCDI(aplicado, liquido, inicio, data, indices) {
 }
 
 // A linha do título (rendimento líquido acumulado) vista como porcentagem do CDI em cada data.
-export const evolucaoCDI = (pontos, aplicado, inicio, indices) => pontos
+// "ate" é a data do último valor conhecido: depois dela não há o que comparar.
+export const evolucaoCDI = (pontos, aplicado, inicio, indices, ate = DATA_MAXIMA) => pontos
+  .filter(([data]) => data <= ate)
   .map(([data, v]) => [data, contraCDI(aplicado, aplicado * (1 + v / 100), inicio, data, indices)])
   .filter(([, v]) => v !== null);
 
@@ -546,10 +548,18 @@ export function parecer(itens, hoje) {
 export function porInstituicao(dados, indices, hoje) {
   const item = (l, v) => {
     const data = v.data && v.data < hoje ? v.data : hoje;
-    return { id: l.id, nome: l.nome ?? 'Sem nome', instituicao: l.instituicao ?? 'Não informada', emissor: l.emissor ?? null, tipo: l.tipo ?? null,
+    // Valor antigo (extrato ou preço) se compara com o CDI, e o imposto, daquela data, e não de hoje.
+    const liquido = data < hoje && v.liquido !== null && v.bruto !== null && v.aplicado && l.inicio
+      ? centavos(resultado({ tipo: l.tipo, aplicado: v.aplicado, bruto: v.bruto, inicio: l.inicio, data, emissao: l.emissao ?? l.inicio }).liquido
+        // A custódia também conta só até aquela data (proporção dos dias).
+        - (v.custodia ?? 0) * (diasCorridos(l.inicio, data) / diasCorridos(l.inicio, hoje)))
+      : v.liquido;
+    // Sem saber de quando é o valor, não há período para comparar.
+    const semData = v.origem === 'extrato sem data';
+    return { semData, id: l.id, nome: l.nome ?? 'Sem nome', instituicao: l.instituicao ?? 'Não informada', emissor: l.emissor ?? null, tipo: l.tipo ?? null,
       indexador: l.indexador, taxa: l.taxa, adicional: l.adicional, inicio: l.inicio ?? null, vencimento: l.vencimento ?? null,
-      liquidez: l.liquidez, carencia: l.carencia, ...v, data, cdi: contraCDI(v.aplicado, v.liquido, l.inicio, data, indices),
-      acima: acimaDoCDI(v.aplicado, v.liquido, l.inicio, data, indices) };
+      liquidez: l.liquidez, carencia: l.carencia, ...v, data, cdi: semData ? null : contraCDI(v.aplicado, liquido, l.inicio, data, indices),
+      acima: semData ? null : acimaDoCDI(v.aplicado, liquido, l.inicio, data, indices) };
   };
   const itens = [
     ...dados.abertas.map((l) => item(l, { aplicado: l.aplicado, bruto: l.hoje.bruto, imposto: centavos(l.hoje.ir + l.hoje.iof),
