@@ -2,7 +2,7 @@
 import * as c from './calculos.js';
 import { REGRAS } from './regras.js';
 import { CARTEIRA_FICTICIA } from './carteira-ficticia.js';
-import { TIPOS, lerImportacao, faltando, avisosImportacao, mesclar, perguntaJuros, deFora, igualGuardado } from './importacao.js';
+import { TIPOS, lerImportacao, faltando, avisosImportacao, mesclar, perguntaJuros, deFora, igualGuardado, guardarIncompleto, ordenarPorData, jaCompletado } from './importacao.js';
 import { CHAVES, SEM_GRAVAR, abrir, gravar, juntar, corrigirSeparado, lerCopia, restaurar, posicaoSeparado, paraSalvarIlegivel } from './armazenamento.js';
 import { prazo, pontosAbaixo, mudancas, separar, resumoFGC, pedidoParaCopiar } from './textos.js';
 
@@ -76,9 +76,9 @@ function avisosDosTitulos() {
   return [...futuras, ...velhos, ...problemas, ...longe].join('');
 }
 // O botão nativo vem no idioma do aparelho ("Choose File"): fica escondido atrás de um em português.
-const campoArquivo = (id, rotulo) => `<label class="arquivo">${rotulo}<span>Escolher arquivo</span><input type="file" id="${id}" accept="application/json,.json"></label>`;
+const campoArquivo = (id, rotulo, varios = false) => `<label class="arquivo">${rotulo}<span>Escolher arquivo${varios ? '(s)' : ''}</span><input type="file" id="${id}" accept="application/json,.json"${varios ? ' multiple' : ''}></label>`;
 const cabecalho = (nome) => `<header><h1>${nome}</h1><p>Posição em ${D(hoje)}${ficticia ? ' · carteira fictícia' : ''}</p></header>
-${dataDosDados()}${separados.length ? aviso(`${separados.length} título(s) guardado(s) com problema ficaram fora das contas. Nada foi apagado. <a href="#carteira">Corrigir ou apagar na Carteira</a>.`) : ''}`;
+${dataDosDados()}${separados.length ? aviso(`${separados.length} título(s) guardado(s) ${separados.some((s) => s.titulo?.incompleto) ? 'incompleto(s) ou ' : ''}com problema ficaram fora das contas. Nada foi apagado. <a href="#carteira">Corrigir ou apagar na Carteira</a>.`) : ''}`;
 
 const alertaFGC = () => {
   const avisos = dados.fgc.acimaDoLimite.map((i) => aviso(`<b>FGC:</b> ${esc(i)} soma ${R(dados.fgc.porInstituicao[i])}, acima da garantia de ${R(REGRAS.fgc.porInstituicao)}.`));
@@ -120,12 +120,16 @@ const tabela = (acoes = false) => `<table class="tb"><thead><tr><th>Título</th>
 
 const listaEncerrados = () => (dados.encerradas.length ? `<article class="card"><h2>Vencidos e resgatados (fora dos totais)</h2><ul class="linha">${dados.encerradas.map((l) => `<li><time>${D(l.resgatado ?? l.vencimento)}</time><span>${esc(l.nome)}<small>${esc(l.instituicao)} · ${l.resgatado ? 'resgatado' : 'vencido'} · aplicado ${R(l.aplicado)}</small><small>Na saída (estimativa): bruto ${R(l.hoje.bruto)} · imposto ${R(l.hoje.ir + l.hoje.iof)}${l.hoje.custodia ? ` · custódia ${R(l.hoje.custodia)}` : ''} · líquido ${R(l.hoje.liquido)} · ${delta(l.ganho)}</small></span><span class="acoes">${ficticia ? '' : `${l.resgatado ? `<button class="mini" data-desfazer="${esc(l.id)}">Desfazer</button>` : ''}<button class="mini" data-excluir="${esc(l.id)}">Apagar</button>`}</span></li>`).join('')}</ul></article>` : '');
 
-// Títulos com problema: aqui dá para corrigir ou apagar.
+const textoFalta = (t) => (faltando(t).length
+  ? `Incompleto. Falta: ${faltando(t).map((n) => (n === 'juros' ? 'dizer se paga juros semestrais' : ROTULOS[n])).join(', ')}.`
+  : 'Incompleto: confira os dados e salve a correção.');
+
+// Títulos incompletos ou com problema: aqui dá para completar, corrigir ou apagar.
 const CAMPOS_SEPARADO = () => [...Object.keys(ROTULOS), 'resgatado'];
-const listaSeparados = () => (separados.length ? `<article class="card"><h2>Guardados com problema (fora das contas)</h2>${separados.map(({ titulo, erro }, k) => {
+const listaSeparados = () => (separados.length ? `<article class="card"><h2>Guardados ${separados.some((s) => s.titulo?.incompleto) ? 'incompletos ou ' : ''}com problema (fora das contas)</h2>${separados.map(({ titulo, erro }, k) => {
   const t = titulo && typeof titulo === 'object' ? titulo : {};
-  return `<div><p><b>${esc(t.nome ?? 'Sem nome')}</b> · ${esc(t.instituicao ?? 'sem instituição')}${Number.isFinite(t.aplicado) ? ` · aplicado ${R(t.aplicado)}` : ''}</p>${aviso(esc(erro))}
-<details><summary>Corrigir</summary><form class="grade separado" data-separado="${k}">${CAMPOS_SEPARADO().map((n) => campo(t, k, n, '')).join('')}<button class="acao">Salvar correção</button></form><p class="atencao" role="alert"></p></details>
+  return `<div><p><b>${esc(t.nome ?? 'Sem nome')}</b> · ${esc(t.instituicao ?? 'sem instituição')}${Number.isFinite(t.aplicado) ? ` · aplicado ${R(t.aplicado)}` : ''}${t.incompleto && Number.isFinite(t.valorExtrato) ? ` · no extrato ${R(t.valorExtrato)}` : ''}</p>${aviso(esc(t.incompleto ? textoFalta(t) : erro))}
+<details><summary>Corrigir</summary><form class="grade separado" data-separado="${k}">${CAMPOS_SEPARADO().map((n) => campo(t, k, n, '') + (n === 'tipo' && t.incompleto && (!t.tipo || perguntaJuros(t)) ? campoJuros(t, k, '') : '')).join('')}<button class="acao">Salvar correção</button></form><p class="atencao" role="alert"></p></details>
 <button class="mini" data-apagar-separado="${k}">Apagar</button></div>`;
 }).join('')}</article>` : '');
 
@@ -155,7 +159,7 @@ function cartaoTroca() {
   if (!oferta) return '<p>Ainda não há uma oferta para comparar. <a href="#comparacao">Digite uma oferta</a> que você viu no banco.</p>';
   const r = comparacoes();
   if (!r) return descricaoOferta(oferta);
-  const resgataveis = r.linhas.filter((l) => dados.abertas.find((o) => o.id === l.id).liquidez);
+  const resgataveis = r.linhas.filter((l) => dados.abertas.find((o) => o.id === l.id).liquidez !== false);
   if (!resgataveis.length) return `${descricaoOferta(oferta)}${venceHoje() || '<p>Nenhum título em aberto permite resgate antecipado.</p>'}`;
   const possiveis = resgataveis.filter((l) => l.comparavel);
   if (!possiveis.length) {
@@ -247,6 +251,7 @@ function fecharBalao() {
 
 // ---------- Conferência da importação ----------
 let pendente = null; // o que foi lido e ainda não foi gravado
+let fila = [], total = 0; // outros arquivos escolhidos juntos, ainda por conferir
 
 const ROTULOS = { nome: 'Nome', tipo: 'Tipo', instituicao: 'Instituição', aplicado: 'Aplicado (R$)', inicio: 'Data da aplicação', vencimento: 'Vencimento', indexador: 'Rendimento', taxa: 'Taxa (%)', adicional: 'Taxa extra ao ano (%), ex.: Selic + 0,05', emissao: 'Data de emissão (LCI/LCA, se houver)', liquidez: 'Resgate antecipado', valorExtrato: 'Valor no extrato (R$)', dataExtrato: 'Data desse valor', quantidade: 'Quantidade (Tesouro)', codigo: 'Código no extrato' };
 
@@ -268,10 +273,10 @@ function campo(linha, k, nome, marca = `data-linha="${k}"`) {
 }
 
 // O nome nem sempre diz se o título paga juros semestrais: a pessoa responde.
-function campoJuros(linha, k) {
+function campoJuros(linha, k, marca = `data-linha="${k}"`) {
   const falta = faltando(linha).includes('juros') ? ' class="falta"' : '';
   const opcao = (v, t) => `<option value="${v}"${String(linha.juros) === v ? ' selected' : ''}>${t}</option>`;
-  return `<label${perguntaJuros(linha) ? '' : ' hidden'}>Paga juros semestrais?<select data-linha="${k}" name="juros"${falta}><option value="">— responda —</option>${opcao('false', 'Não')}${opcao('true', 'Sim')}</select></label>`;
+  return `<label${perguntaJuros(linha) || !marca ? '' : ' hidden'}>Paga juros semestrais?${marca ? '' : ' (Tesouro IPCA+ e Prefixado)'}<select ${marca} name="juros"${falta}><option value="">— responda —</option>${opcao('false', 'Não')}${opcao('true', 'Sim')}</select></label>`;
 }
 
 // Texto digitado em um campo → valor guardado (vazio ou inválido fica sem valor).
@@ -312,7 +317,12 @@ function estado() {
   const aResponder = detalhes.filter((d) => d.aResponder).length;
   const situacao = linhas.map((l, k) => {
     if (deFora(l)) return { titulo: 'fica de fora', texto: aviso('O painel não calcula Tesouro com juros semestrais. Este título não será gravado.') };
-    if (faltando(l).length) return { titulo: 'preencha os campos marcados', texto: '' };
+    if (faltando(l).length) {
+      if (jaCompletado(meus.titulos, guardarIncompleto(l))) return { titulo: 'já foi completado: fica como está', texto: '' };
+      const repetido = l.codigo && meus.titulos.some((t) => t.codigo === l.codigo);
+      return { titulo: 'incompleto: fica fora das contas', texto: aviso(esc(`${textoFalta(l)} Preencha agora ou grave assim e complete depois, na Carteira.`))
+        + (repetido ? aviso('Já há um título com este código nas contas. Se for o mesmo, preencha os campos para atualizar.') : '') };
+    }
     const d = detalhes[completas.indexOf(l)];
     if (!d) return { titulo: 'confira', texto: '' };
     const confira = d.confirmar.map((texto) => aviso(esc(`Confirme: ${texto}`))).join('') + perguntaMesmo(d, l, k);
@@ -326,41 +336,57 @@ function estado() {
   });
   return {
     avisos: [...avisosImportacao(extrato, linhas), ...confirmacoes, ...(erro ? [erro] : []),
-      ...(meus.separados.length ? ['Há títulos guardados com problema, fora das contas. Se algum estiver neste extrato, entraria de novo: corrija-o antes, na Carteira.'] : []),
+      ...(meus.separados.some((s) => !s.titulo?.incompleto) ? ['Há títulos guardados com problema, fora das contas. Se algum estiver neste extrato, entraria de novo: corrija-o antes, na Carteira.'] : []),
       ...(recusados.length && extrato.totalAplicado ? ['O total do extrato inclui os títulos que ficaram de fora.'] : [])],
     incompletas: dentro.length - completas.length,
     aResponder,
     gravaveis: dentro.length,
-    pode: dentro.length > 0 && !erro && completas.length === dentro.length && !aResponder,
+    pode: dentro.length > 0 && !erro && !aResponder,
     situacao,
   };
 }
 const htmlAvisos = (avisos) => avisos.map((a) => aviso(esc(a))).join('');
-const textoFaltam = (n, responder) => [n ? `Faltam campos em ${n} título(s).` : '',
+const textoFaltam = (n, responder) => [n ? `${n} título(s) incompleto(s): serão guardados fora das contas.` : '',
   responder ? `Responda se é o mesmo título em ${responder} título(s).` : ''].filter(Boolean).join(' ');
 
 function conferencia() {
   const { extrato, linhas, recusados } = pendente;
   const { avisos, incompletas, aResponder, situacao, pode, gravaveis } = estado();
-  return `<article class="card"><h2>Conferência · ${esc(extrato.instituicao ?? 'instituição não lida')}${extrato.data ? ` · extrato de ${D(extrato.data)}` : ' · extrato sem data'}</h2>
+  return `<article class="card" id="conferencia"><h2>Conferência · ${total > 1 ? `arquivo ${total - fila.length} de ${total} · ` : ''}${esc(extrato.instituicao ?? 'instituição não lida')}${extrato.data ? ` · extrato de ${D(extrato.data)}` : ' · extrato sem data'}</h2>
 <p>Compare cada campo com o extrato antes de gravar. Campo vazio não foi lido.</p>
 ${recusados.map((r) => aviso(`Ficou de fora: <b>${esc(r.nome)}</b>. Motivo: ${r.motivo}.`)).join('')}
 <div id="conf-avisos">${htmlAvisos(avisos)}</div>
 ${linhas.map((l, k) => `<fieldset><legend>Título ${k + 1} · ${esc(situacao[k].titulo)}</legend><div class="detalhe">${situacao[k].texto}</div><form class="grade">${Object.keys(ROTULOS).map((n) => campo(l, k, n) + (n === 'tipo' ? campoJuros(l, k) : '')).join('')}</form></fieldset>`).join('')}
 ${ficticia && linhas.length ? '<p class="leg">Ao gravar, a carteira fictícia sai e ficam só os títulos importados.</p>' : ''}
-<div class="botoes">${linhas.length ? `<button class="acao" id="gravar"${pode ? '' : ' disabled'}>Gravar ${gravaveis} título(s)</button>` : ''}<button class="acao" id="descartar">Descartar</button></div>
+<div class="botoes">${linhas.length ? `<button class="acao" id="gravar"${pode ? '' : ' disabled'}>Gravar ${gravaveis} título(s)</button>` : ''}<button class="acao" id="descartar">${total > 1 ? 'Pular este arquivo' : 'Descartar'}</button></div>
 <p class="leg" id="conf-faltam">${textoFaltam(incompletas, aResponder)}</p></article>`;
 }
 
-async function abrirImportacao(arquivo) {
-  try {
-    let conteudo;
-    try { conteudo = JSON.parse(await arquivo.text()); } catch { throw new Error('O arquivo está incompleto ou não é o que o Claude gerou. Peça para gerar de novo.'); }
-    pendente = lerImportacao(conteudo);
-    mostrar();
-  } catch (erro) {
-    erroDeImportacao(`Não foi possível importar. ${erro.message}`);
+async function abrirImportacao(arquivos) {
+  const lidos = [], falhas = [];
+  for (const arquivo of arquivos) {
+    try {
+      let conteudo;
+      try { conteudo = JSON.parse(await arquivo.text()); } catch { throw new Error('O arquivo está incompleto ou não é o que o Claude gerou. Peça para gerar de novo.'); }
+      lidos.push(lerImportacao(conteudo));
+    } catch (erro) {
+      falhas.push(arquivos.length > 1 ? `${arquivo.name}: ${erro.message}` : erro.message);
+    }
   }
+  if (lidos.length) {
+    [pendente, ...fila] = ordenarPorData(lidos);
+    total = lidos.length;
+    mostrar();
+  }
+  if (falhas.length) erroDeImportacao(`Não foi possível importar. ${falhas.join(' ')}`);
+}
+
+// Gravado ou pulado: passa para o próximo arquivo escolhido.
+function proximoArquivo() {
+  pendente = fila.shift() ?? null;
+  if (!pendente) total = 0;
+  mostrar();
+  if (pendente) document.getElementById('conferencia')?.scrollIntoView();
 }
 
 // Logo abaixo do campo do arquivo, e rola até lá: no fim da tela ficaria atrás do menu.
@@ -399,11 +425,13 @@ function gravarImportacao() {
   try {
     if (ilegivel) throw new Error('Os dados guardados não puderam ser lidos; nada foi gravado por cima deles.');
     const meus = guardado();
-    const r = mesclar(meus.titulos, numeradas().filter((l) => !deFora(l)));
-    gravar(loja, meus, { titulos: r.titulos });
-    pendente = null;
-    mostrar();
-    document.getElementById('recado').textContent = `Gravado: ${r.novos} novo(s), ${r.atualizados} atualizado(s).`;
+    const dentro = numeradas().filter((l) => !deFora(l));
+    const completas = dentro.filter((l) => !faltando(l).length);
+    const incompletos = dentro.filter((l) => faltando(l).length).map(guardarIncompleto).filter((t) => !jaCompletado(meus.titulos, t));
+    const r = completas.length ? mesclar(meus.titulos, completas) : { titulos: meus.titulos, novos: 0, atualizados: 0 };
+    gravar(loja, meus, { titulos: r.titulos, separados: juntar(meus.separados.map((s) => s.titulo), incompletos) });
+    proximoArquivo();
+    document.getElementById('recado').textContent = `Gravado: ${r.novos} novo(s), ${r.atualizados} atualizado(s)${incompletos.length ? `, ${incompletos.length} incompleto(s) (ver na Carteira)` : ''}.`;
   } catch (erro) {
     erroDeImportacao(`Não foi possível gravar. ${erro.message}`);
   }
@@ -470,8 +498,8 @@ ${resultados}
 
   importar() {
     return `${cabecalho('Importar')}
-<article class="card"><h2>Importar extrato</h2><p>Envie o extrato ao Claude junto com o pedido pronto (botão abaixo) e abra aqui o arquivo que ele gerar. Antes de enviar, cubra CPF, número de conta e nome. Nada é gravado antes da sua conferência.</p>
-<div class="botoes"><button class="acao" id="copiar-pedido">Copiar pedido</button>${campoArquivo('importar-arquivo', 'Arquivo de importação')}</div>
+<article class="card"><h2>Importar extrato</h2><p>Envie o extrato ao Claude junto com o pedido pronto (botão abaixo) e abra aqui os arquivos que ele gerar (pode escolher vários; cada um é conferido em sua vez). Antes de enviar, cubra CPF, número de conta e nome. Nada é gravado antes da sua conferência.</p>
+<div class="botoes"><button class="acao" id="copiar-pedido">Copiar pedido</button>${campoArquivo('importar-arquivo', 'Arquivos de importação', true)}</div>
 <p id="recado-importar" class="atencao" role="alert"></p>
 <p id="recado-pedido" role="status"></p></article>
 ${pendente ? conferencia() : ''}
@@ -578,6 +606,16 @@ function corrigirGuardado(form) {
     if (valor === undefined) delete novo[nome]; else novo[nome] = valor;
   }
   if (!['cdi', 'selic'].includes(novo.indexador)) delete novo.adicional;
+  const erroEm = form.parentElement.querySelector('[role=alert]');
+  if (novo.incompleto) {
+    const motivo = perguntaJuros(novo) && novo.juros === undefined ? 'diga se paga juros semestrais'
+      : deFora(novo) ? 'o painel não calcula Tesouro com juros semestrais' : c.naoSuportado(novo);
+    if (motivo) { erroEm.textContent = `Não dá para salvar: ${motivo}.`; return; }
+  }
+  // Lembra do que veio no arquivo, para importar de novo não criar outro incompleto.
+  if (novo.incompleto) novo.completadoDe = JSON.stringify(antes.separados[k].titulo);
+  delete novo.incompleto;
+  delete novo.juros;
   try {
     const mudanca = corrigirSeparado(antes, k, novo);
     const igual = igualGuardado(antes.titulos, mudanca.titulos.at(-1));
@@ -585,7 +623,7 @@ function corrigirGuardado(form) {
     gravar(loja, antes, mudanca);
     mostrar();
   } catch (erro) {
-    form.parentElement.querySelector('[role=alert]').textContent = erro.message.replace(/^Título 1: /, '');
+    erroEm.textContent = erro.message.replace(/^Título 1: /, '');
   }
 }
 
@@ -650,7 +688,7 @@ tela.addEventListener('click', (e) => {
   }
   if (e.target.id === 'copiar-pedido') copiarPedido();
   if (e.target.id === 'gravar') gravarImportacao();
-  if (e.target.id === 'descartar') { pendente = null; mostrar(); }
+  if (e.target.id === 'descartar') proximoArquivo();
   if (e.target.id === 'remover-oferta') { remover(CHAVES.oferta); mostrar(); }
   if (e.target.dataset.apagarSeparado !== undefined) apagarGuardado(Number(e.target.dataset.apagarSeparado));
   if (e.target.id === 'apagar' && confirm('Apagar os seus títulos deste aparelho? Sem uma cópia, não há como recuperar.')) {
@@ -660,7 +698,7 @@ tela.addEventListener('click', (e) => {
 });
 tela.addEventListener('change', (e) => {
   if (e.target.id === 'restaurar' && e.target.files[0]) restaurarCopia(e.target.files[0]);
-  if (e.target.id === 'importar-arquivo' && e.target.files[0]) abrirImportacao(e.target.files[0]);
+  if (e.target.id === 'importar-arquivo' && e.target.files[0]) abrirImportacao([...e.target.files]);
   if (e.target.dataset.linha !== undefined) corrigir(e.target);
 });
 tela.addEventListener('submit', (e) => {
