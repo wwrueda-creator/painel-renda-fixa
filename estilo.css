@@ -58,3 +58,5 @@ ol.nomes small{display:block;color:var(--mut)}
 .parecer ul{padding-left:18px}.parecer li{margin-bottom:6px}ol.pareceres{list-style:none;padding:0}.pareceres li{border:1px solid var(--bd);border-radius:8px;padding:10px;margin-bottom:8px}.pareceres p{margin:2px 0;font-size:13px}.pareceres .up,.pareceres .down{white-space:normal}
 ul.arquivos{list-style:none;padding:0;margin-bottom:12px}.arquivos li{padding:6px 0;border-bottom:1px solid var(--bd)}.arquivos small{display:block}
 #gravar-todos{width:100%;min-height:48px;font-weight:700}
+.patrimonio{margin-top:16px}.patrimonio svg{display:block;width:100%;max-width:620px;height:auto;margin:6px auto}.patrimonio text{fill:var(--mut);font-size:9px}.patrimonio text.v{fill:var(--tx);font-weight:700}
+table.meses{width:100%;border-collapse:collapse;font-size:12px}.meses th,.meses td{text-align:right;padding:6px 2px;border-bottom:1px solid var(--bd)}.meses th:first-child,.meses td:first-child{text-align:left}.meses small{display:block;color:var(--mut)}

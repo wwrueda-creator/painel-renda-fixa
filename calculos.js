@@ -544,6 +544,36 @@ export function parecer(itens, hoje) {
   } };
 }
 
+// Patrimônio bruto em cada fim de mês e hoje. Vale o extrato daquele mês; sem ele, a estimativa pela taxa.
+export function evolucaoPatrimonio(titulos, hoje, indices) {
+  const primeiro = titulos.map((t) => t.inicio).sort()[0];
+  if (!primeiro || primeiro >= hoje) return [];
+  const datas = [];
+  const d = new Date(tempo(primeiro));
+  for (let mes = d.getUTCMonth() + 1; ; mes += 1) {
+    const ultimoDia = new Date(Date.UTC(d.getUTCFullYear(), mes, 0)).toISOString().slice(0, 10);
+    if (ultimoDia >= hoje) break;
+    datas.push(ultimoDia);
+  }
+  datas.push(hoje);
+  return datas.map((data) => {
+    const vivos = titulos.filter((t) => t.inicio <= data && (data === hoje ? !encerrado(t, hoje)
+      : t.vencimento >= data && !(t.resgatado && t.resgatado <= data)));
+    let bruto = 0, doExtrato = 0;
+    for (const t of vivos) {
+      // Hoje vale o último extrato, como no total da tela; nos meses passados, só o extrato daquele mês.
+      const vistos = [...extratos(t)].filter(([dia]) => dia <= data && (data === hoje || dia.slice(0, 7) === data.slice(0, 7))).sort();
+      const [dia, valor] = vistos.at(-1) ?? [];
+      const [p] = posicoes([valor ? { ...t, valorExtrato: valor, dataExtrato: dia, quantidade: undefined } : { ...t, valorExtrato: undefined }],
+        data, indices, Boolean(valor) || data === hoje);
+      bruto += p.bruto;
+      if (valor) doExtrato += 1;
+    }
+    const aplicado = centavos(vivos.reduce((s, t) => s + t.aplicado, 0));
+    return { data, titulos: vivos.length, doExtrato, aplicado, bruto: centavos(bruto), ganho: centavos(bruto - aplicado) };
+  });
+}
+
 // Um grupo por instituição onde o dinheiro está, com os títulos e as somas.
 export function porInstituicao(dados, indices, hoje) {
   const item = (l, v) => {
