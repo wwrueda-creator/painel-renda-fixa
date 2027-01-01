@@ -490,6 +490,58 @@ export function acimaDoCDI(aplicado, liquido, inicio, data, indices) {
   return liquido - aplicado * (r.liquido / ref.aplicado);
 }
 
+// Quanto uma LCI ou LCA nova (com o IR dela) precisa render para empatar com um CDB de taxa "cdb".
+export const equivalenteIsento = (cdb, dias) => (cdb * (1 - aliquotaIR(dias))) / (1 - REGRAS.lciLca.aliquotaDepois);
+
+// Decisões perto do vencimento ou de uma faixa menor de IR são avisadas com esta antecedência.
+export const DIAS_DE_AVISO = 60;
+
+// Próxima queda do IR, se faltar pouco: quantos dias, a nova alíquota e quanto ela poupa no ganho de hoje.
+function quedaDoIR(a, hoje) {
+  if (a.tipo === 'LCI' || a.tipo === 'LCA' || a.liquidez === false || !a.inicio || !a.imposto || a.bruto === null || a.aplicado === null) return null;
+  const dias = diasCorridos(a.inicio, hoje);
+  for (let falta = 1; falta <= DIAS_DE_AVISO; falta += 1) {
+    const nova = aliquotaIR(dias + falta);
+    if (nova < aliquotaIR(dias)) return { dias: falta, aliquota: nova, economia: centavos(Math.max(a.bruto - a.aplicado, 0) * (aliquotaIR(dias) - nova)) };
+  }
+  return null;
+}
+
+const ORDEM_DAS_ACOES = ['substituir', 'naoRenovar', 'reserva', 'reaplicar', 'manter', 'semDados'];
+function acaoPara(a, falta) {
+  if (a.cdi === null) return 'semDados';
+  const perto = falta !== null && falta <= DIAS_DE_AVISO;
+  if (a.cdi > 99.5) return perto ? 'reaplicar' : 'manter';
+  if (a.tipo === 'Tesouro Selic') return 'reserva';
+  return a.liquidez === true && !perto ? 'substituir' : 'naoRenovar';
+}
+
+// Avaliação técnica da carteira, a partir dos itens de porInstituicao.
+export function parecer(itens, hoje) {
+  const titulos = itens.map((item) => {
+    const falta = item.vencimento ? diasCorridos(hoje, item.vencimento) : null;
+    return { item, acao: acaoPara(item, falta), falta, ir: quedaDoIR(item, hoje) };
+  }).sort((p, q) => ORDEM_DAS_ACOES.indexOf(p.acao) - ORDEM_DAS_ACOES.indexOf(q.acao) || (p.item.cdi ?? 0) - (q.item.cdi ?? 0));
+  const soma = (lista, f) => lista.reduce((s, x) => s + (f(x) ?? 0), 0);
+  const com = itens.filter((a) => a.cdi !== null);
+  const aplicado = soma(com, (a) => a.aplicado), liquido = soma(com, (a) => a.liquido), acima = soma(com, (a) => a.acima);
+  const referenciaGanho = liquido - acima - aplicado;
+  const total = soma(itens, (a) => a.bruto ?? a.aplicado);
+  const fracao = (lista) => (total ? soma(lista, (a) => a.bruto ?? a.aplicado) / total : 0);
+  const vencendo = titulos.filter((t) => t.falta !== null && t.falta <= DIAS_DE_AVISO).map((t) => t.item);
+  const emissores = new Map();
+  for (const a of itens) if (a.emissor) emissores.set(chaveBanco(a.emissor), [...(emissores.get(chaveBanco(a.emissor)) ?? []), a]);
+  const maior = [...emissores.values()].map((lista) => ({ nome: lista[0].emissor, fracao: fracao(lista) })).sort((x, y) => y.fracao - x.fracao)[0] ?? null;
+  return { titulos, geral: {
+    aplicado: centavos(aplicado), liquido: centavos(liquido), acima: centavos(acima),
+    cdi: referenciaGanho > 0 ? ((liquido - aplicado) / referenciaGanho) * 100 : null,
+    desde: com.map((a) => a.inicio).sort()[0] ?? null,
+    diario: fracao(itens.filter((a) => a.liquidez === true)),
+    vencendo: { quantos: vencendo.length, fracao: fracao(vencendo) },
+    maiorEmissor: maior,
+  } };
+}
+
 // Um grupo por instituição onde o dinheiro está, com os títulos e as somas.
 export function porInstituicao(dados, indices, hoje) {
   const item = (l, v) => {
