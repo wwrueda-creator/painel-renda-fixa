@@ -1,7 +1,7 @@
 // Dados FALSOS. Cartões por instituição, comparação com o CDI e histórico dos extratos.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { carteira, contraCDI, serie, serieCDI, porInstituicao, brutoEm, resultado, evolucaoCDI, acimaDoCDI, parecer, equivalenteIsento } from '../calculos.js';
+import { carteira, contraCDI, serie, serieCDI, porInstituicao, brutoEm, resultado, evolucaoCDI, acimaDoCDI, parecer, equivalenteIsento, parcial } from '../calculos.js';
 import { lerImportacao, mesclar, completarComGuardado } from '../importacao.js';
 
 const indices = { cdi: 0.1, selic: 0.1, ipca: 0.04, data: '2026-12-30', ipcaData: '2026-11-01' };
@@ -157,4 +157,11 @@ test('dias depois do extrato, o percentual do CDI não cai sozinho: valor e CDI 
   const linha = evolucaoCDI(serie(t, '2027-02-01', indices), t.aplicado, t.inicio, indices, depois.data);
   assert.equal(linha.at(-1)[0], '2026-12-30');
   assert.ok(Math.abs(linha.at(-1)[1] - depois.cdi) < 0.01);
+});
+
+test('valor de extrato sem data não é comparado com o CDI', () => {
+  const p = parcial({ ...base, id: 't9', vencimento: undefined, valorExtrato: 1030 }, hoje, indices);
+  const d = carteira([], hoje, indices, [p]);
+  const [i] = porInstituicao(d, indices, hoje)[0].itens;
+  assert.deepEqual([i.cdi, i.acima, i.semData], [null, null, true]);
 });

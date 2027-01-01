@@ -246,7 +246,7 @@ const marca = (a) => `<em class="num" style="border-color:${a.cor}">${a.n}</em>`
 // Até meio ponto de diferença conta como igual.
 const situacaoCDI = (v) => (v === null ? null : v >= 100.5 ? { classe: 'up', texto: '▲ acima do CDI' }
   : v > 99.5 ? { classe: '', texto: '= igual ao CDI' } : { classe: 'down', texto: '▼ abaixo do CDI' });
-const semComparar = (a) => (!a.inicio ? 'falta a data da aplicação' : a.liquido === null ? 'faltam dados' : 'cedo para comparar');
+const semComparar = (a) => (!a.inicio ? 'falta a data da aplicação' : a.semData ? 'falta a data do valor no extrato' : a.liquido === null ? 'faltam dados' : 'cedo para comparar');
 
 function barrasCDI(itens, comNome = false) {
   const maximo = Math.max(130, ...itens.map((a) => a.cdi ?? 0));

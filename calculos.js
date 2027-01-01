@@ -554,10 +554,12 @@ export function porInstituicao(dados, indices, hoje) {
         // A custódia também conta só até aquela data (proporção dos dias).
         - (v.custodia ?? 0) * (diasCorridos(l.inicio, data) / diasCorridos(l.inicio, hoje)))
       : v.liquido;
-    return { id: l.id, nome: l.nome ?? 'Sem nome', instituicao: l.instituicao ?? 'Não informada', emissor: l.emissor ?? null, tipo: l.tipo ?? null,
+    // Sem saber de quando é o valor, não há período para comparar.
+    const semData = v.origem === 'extrato sem data';
+    return { semData, id: l.id, nome: l.nome ?? 'Sem nome', instituicao: l.instituicao ?? 'Não informada', emissor: l.emissor ?? null, tipo: l.tipo ?? null,
       indexador: l.indexador, taxa: l.taxa, adicional: l.adicional, inicio: l.inicio ?? null, vencimento: l.vencimento ?? null,
-      liquidez: l.liquidez, carencia: l.carencia, ...v, data, cdi: contraCDI(v.aplicado, liquido, l.inicio, data, indices),
-      acima: acimaDoCDI(v.aplicado, liquido, l.inicio, data, indices) };
+      liquidez: l.liquidez, carencia: l.carencia, ...v, data, cdi: semData ? null : contraCDI(v.aplicado, liquido, l.inicio, data, indices),
+      acima: semData ? null : acimaDoCDI(v.aplicado, liquido, l.inicio, data, indices) };
   };
   const itens = [
     ...dados.abertas.map((l) => item(l, { aplicado: l.aplicado, bruto: l.hoje.bruto, imposto: centavos(l.hoje.ir + l.hoje.iof),
