@@ -312,11 +312,11 @@ export function parcial(t, hoje, indices) {
   const conhecido = { ...t, quantidade: semDado('juros').length ? undefined : t.quantidade };
   // Bruto: preço oficial ou extrato; sem eles, a estimativa pela taxa, se houver tudo para isso.
   const mercado = t.tipo && t.vencimento && ate < t.vencimento ? valorDeMercado(conhecido, hoje, indices) : null;
-  const doExtrato = t.valorExtrato && t.dataExtrato <= hoje ? { origem: 'extrato', data: t.dataExtrato, valor: t.valorExtrato } : null;
+  const doExtrato = t.valorExtrato && !(t.dataExtrato > hoje) ? { origem: 'extrato', data: t.dataExtrato, valor: t.valorExtrato } : null;
   const fonte = mercado?.valor ? mercado : doExtrato;
   const paraEstimar = semDado('tipo', 'aplicado', 'inicio', 'indexador', 'taxa', 'juros');
   let bruto = null, origem = null;
-  if (fonte) [bruto, origem] = [fonte.valor, `${fonte.origem} de ${fonte.data.split('-').reverse().join('/')}`];
+  if (fonte) [bruto, origem] = [fonte.valor, fonte.data ? `${fonte.origem} de ${fonte.data.split('-').reverse().join('/')}` : `${fonte.origem} sem data`];
   else if (!paraEstimar.length) [bruto, origem] = [centavos(ate > t.inicio ? brutoEm(t, ate, indices) : t.aplicado), 'estimativa'];
   else motivos.bruto = `${falta(['o valor no extrato'])}, ou ${falta(paraEstimar)}`;
   // Imposto, custódia e líquido no dia pedido, a partir de um valor bruto.
@@ -469,13 +469,16 @@ export function compararOferta(linhas, oferta, hoje, indices) {
         brutoAte: (valor) => brutoEm({ ...oferta, aplicado: valor, inicio: dataCompra }, l.vencimento, indices),
       },
     }) : { manter: l.fim.liquido, trocar: null, diferenca: null };
-    const comum = { id: l.id, nome: l.nome, instituicao: l.instituicao, vencimento: l.vencimento, ...r, comparavel, venceAntes, dataCompra,
+    const emCarencia = l.carencia > hoje;
+    const semResgate = l.liquidez === false || emCarencia;
+    const comum = { id: l.id, semResgate, nome: l.nome, instituicao: l.instituicao, vencimento: l.vencimento, ...r, comparavel, venceAntes, dataCompra,
       aliquota: isenta ? aliquotaNova : null };
     if (venceAntes) return { ...comum, avisos: [`vence antes de dar para trocar (a compra da oferta só seria em ${dataCompra.split('-').reverse().join('/')})`] };
     const avisos = [];
     if (!comparavel) avisos.push('a oferta acaba antes deste título: não dá para comparar direto, porque não se sabe quanto o dinheiro renderia depois');
+    if (emCarencia) avisos.push(`em carência até ${l.carencia.split('-').reverse().join('/')}: ainda não dá para resgatar`);
     if (l.liquidez === false) avisos.push('este título não permite resgate antecipado');
-    if (l.liquidez === undefined) avisos.push('não se sabe se este título permite resgate antecipado: confira no banco');
+    if (l.liquidez === undefined && !emCarencia) avisos.push('não se sabe se este título permite resgate antecipado: confira no banco');
     if (l.tipo === 'Tesouro IPCA+' || l.tipo === 'Tesouro Prefixado') avisos.push('o preço de venda antes do vencimento varia');
     if (comparavel && oferta.vencimento !== l.vencimento) avisos.push('o prazo da oferta é diferente do prazo deste título');
     if (aliquotaNova) avisos.push(`considerando a compra em ${dataCompra.split('-').reverse().join('/')} (próximo dia útil), já com IR de ${Math.round(aliquotaNova * 100)}%`);
@@ -500,7 +503,7 @@ const TIPOS = ['CDB', 'LCI', 'LCA', 'Tesouro Selic', 'Tesouro IPCA+', 'Tesouro P
 // Nomes dos campos como a pessoa os vê na tela.
 const CAMPOS = { id: 'identificação', nome: 'nome', instituicao: 'instituição', tipo: 'tipo', indexador: 'rendimento', aplicado: 'aplicado',
   taxa: 'taxa', adicional: 'taxa extra', inicio: 'data da aplicação', vencimento: 'vencimento', emissao: 'data de emissão', liquidez: 'resgate antecipado',
-  valorExtrato: 'valor no extrato', dataExtrato: 'data do valor do extrato', quantidade: 'quantidade', resgatado: 'data do resgate' };
+  carencia: 'carência', valorExtrato: 'valor no extrato', dataExtrato: 'data do valor do extrato', quantidade: 'quantidade', resgatado: 'data do resgate' };
 
 // Recusa uma cópia de segurança com dados errados, em vez de mostrar contas erradas.
 export function validarTitulos(titulos) {
@@ -520,6 +523,7 @@ export function validarTitulos(titulos) {
     if (!dataValida(t.vencimento) || t.vencimento <= t.inicio) falha('vencimento');
     if (t.emissao !== undefined && !dataValida(t.emissao)) falha('emissao');
     if (t.liquidez !== undefined && typeof t.liquidez !== 'boolean') falha('liquidez');
+    if (t.carencia !== undefined && !dataValida(t.carencia)) falha('carencia');
     if (t.valorExtrato !== undefined && !(Number.isFinite(t.valorExtrato) && t.valorExtrato > 0)) falha('valorExtrato');
     if (t.valorExtrato !== undefined && !dataValida(t.dataExtrato)) falha('dataExtrato');
     if (t.quantidade !== undefined && !(Number.isFinite(t.quantidade) && t.quantidade > 0)) falha('quantidade');

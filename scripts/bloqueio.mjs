@@ -14,7 +14,7 @@ const PERMITIDOS = [...ICONES, ...JSON_LIBERADOS,
   'CLAUDE.md', 'PEDIDO-IMPORTACAO.md', 'README.md', 'app.js', 'armazenamento.js', 'calculos.js', 'carteira-ficticia.js', 'estilo.css', 'importacao.js', 'index.html',
   'manifest.webmanifest', 'regras.js', 'scripts/atualizar-dados.mjs', 'scripts/bloqueio.mjs', 'scripts/publicar.mjs', 'sw.js', 'textos.js',
   'tests/bloqueio.test.js', 'tests/calculos.test.js', 'tests/correcoes-34-49.test.js', 'tests/correcoes-calculos.test.js', 'tests/correcoes-importacao.test.js',
-  'tests/dados.test.js', 'tests/importacao.test.js', 'tests/incompletos.test.js', 'tests/jornadas.test.js', 'tests/leva-a.test.js', 'tests/leva-b.test.js', 'tests/painel.test.js', 'tests/parciais.test.js', 'tests/protecao.test.js', 'tests/textos.test.js'];
+  'tests/dados.test.js', 'tests/importacao.test.js', 'tests/incompletos.test.js', 'tests/jornadas.test.js', 'tests/leva-a.test.js', 'tests/leitura.test.js', 'tests/leva-b.test.js', 'tests/painel.test.js', 'tests/parciais.test.js', 'tests/protecao.test.js', 'tests/textos.test.js'];
 const EXTENSOES = /\.(pdf|png|jpe?g|heic|webp|gif|bmp|tiff?|csv|xlsx?|ods|ofx|qif|docx?|zip|7z|rar|json)$/i;
 const ASSINATURAS = [['%PDF', 'PDF'], ['\x89PNG', 'imagem PNG'], ['\xff\xd8\xff', 'imagem JPEG'], ['GIF8', 'imagem GIF'], ['PK\x03\x04', 'arquivo compactado ou planilha']];
 

@@ -18,8 +18,69 @@ function cortar(v, limite = 80) {
   return saida || v.slice(0, limite);
 }
 const texto = (v) => (typeof v === 'string' && v.trim() ? cortar(v.trim()) : undefined);
-const numero = (v) => (Number.isFinite(v) && v > 0 ? v : undefined);
-const data = (v) => (dataValida(v) ? v : undefined);
+// Aceita número e o texto sem dúvida no formato brasileiro ou americano ("R$ 1.000,50", "0.55"). Outra coisa fica vazia.
+function numero(v) {
+  let n = v;
+  if (typeof v === 'string') {
+    const s = v.replace(/R\$|\s|%/g, '');
+    if (/^([1-9]\d{0,2}(\.\d{3})+|\d+)(,\d+)?$/.test(s)) n = Number(s.replace(/\./g, '').replace(',', '.'));
+    else n = /^\d+\.\d+$/.test(s) ? Number(s) : undefined;
+  }
+  return Number.isFinite(n) && n > 0 ? n : undefined;
+}
+const data = (v) => {
+  const br = typeof v === 'string' && v.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  const iso = br ? `${br[3]}-${br[2]}-${br[1]}` : v;
+  return dataValida(iso) ? iso : undefined;
+};
+const simples = (v) => String(v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+const tipoDe = (v) => TIPOS.find((t) => simples(t) === simples(v)) ?? simples(v).match(/^(cdb|lci|lca)\b/)?.[1].toUpperCase();
+const indexadorDe = (v) => ({ cdi: 'cdi', di: 'cdi', selic: 'selic', ipca: 'ipca', 'ipca+': 'ipca', pre: 'pre', prefixado: 'pre' })[simples(v)];
+// A taxa é decimal (1.00 = 100%). Número que só faz sentido em porcentagem é convertido.
+function taxaDe(v, indexador) {
+  const n = numero(v);
+  if (n === undefined) return undefined;
+  const emPorcento = (typeof v === 'string' && v.includes('%')) || (['cdi', 'selic'].includes(indexador) ? n >= 10 : n >= 1);
+  return emPorcento ? +(n / 100).toFixed(8) : n;
+}
+const simNao = (v) => (typeof v === 'boolean' ? v : { sim: true, nao: false }[simples(v)]);
+
+// Outros nomes que o mesmo campo pode ter no arquivo.
+const OUTROS_NOMES = { aplicado: ['valorAplicado'], valorExtrato: ['valorAtualizado', 'valorBruto', 'saldoBruto'], inicio: ['dataAplicacao', 'dataInicio'],
+  vencimento: ['dataVencimento'], instituicao: ['emissor', 'banco'], carencia: ['dataCarencia'], dataExtrato: ['dataPosicao'] };
+const CONHECIDOS = ['codigo', 'nome', 'tipo', 'instituicao', 'aplicado', 'inicio', 'vencimento', 'indexador', 'taxa', 'adicional', 'emissao', 'liquidez', 'quantidade', 'valorExtrato', 'dataExtrato', 'carencia'];
+const canonico = (chave) => Object.keys(OUTROS_NOMES).find((c) => OUTROS_NOMES[c].includes(chave)) ?? chave;
+const veio = (v) => v !== null && v !== undefined && v !== '';
+
+function lerTitulo(original, extrato) {
+  const t = { ...original };
+  for (const [campo, nomes] of Object.entries(OUTROS_NOMES)) if (!veio(t[campo])) t[campo] = nomes.map((n) => original?.[n]).find(veio);
+  const indexador = indexadorDe(t.indexador);
+  const linha = {
+    codigo: texto(t.codigo),
+    nome: texto(t.nome),
+    tipo: tipoDe(t.tipo),
+    instituicao: texto(t.instituicao),
+    aplicado: numero(t.aplicado),
+    inicio: data(t.inicio),
+    vencimento: data(t.vencimento),
+    indexador,
+    taxa: taxaDe(t.taxa, indexador),
+    adicional: extra({ indexador, adicional: t.adicional }),
+    emissao: data(t.emissao),
+    liquidez: simNao(t.liquidez),
+    carencia: data(t.carencia),
+    quantidade: numero(t.quantidade),
+    valorExtrato: numero(t.valorExtrato),
+    dataExtrato: numero(t.valorExtrato) ? (data(t.dataExtrato) ?? extrato.data) : undefined,
+    extratoData: extrato.data, // para um extrato antigo não passar por cima de um novo
+  };
+  // O que veio no arquivo e não foi entendido aparece na conferência, para nada sumir calado.
+  const naoLidos = Object.entries(original ?? {}).filter(([chave, v]) => veio(v) && !(chave === 'adicional' && !Number(v))
+    && !(CONHECIDOS.includes(canonico(chave)) && linha[canonico(chave)] !== undefined)).map(([chave]) => chave);
+  return naoLidos.length ? { ...linha, naoLidos } : linha;
+}
+
 // A taxa extra (ex.: Selic + 0,05%) só existe para CDI e Selic; pode ser negativa.
 const extra = (t) => (['cdi', 'selic'].includes(t?.indexador) && Number.isFinite(t.adicional) && t.adicional !== 0 ? t.adicional : undefined);
 const um = (lista, v) => (lista.includes(v) ? v : undefined);
@@ -41,24 +102,7 @@ export function lerImportacao(arquivo) {
     if (motivo) recusados.push({ nome: texto(t.nome) ?? texto(t.tipo), motivo });
     return !motivo;
   });
-  const linhas = aceitos.map((t) => ({
-    codigo: texto(t?.codigo),
-    nome: texto(t?.nome),
-    tipo: um(TIPOS, t?.tipo),
-    instituicao: texto(t?.instituicao),
-    aplicado: numero(t?.aplicado),
-    inicio: data(t?.inicio),
-    vencimento: data(t?.vencimento),
-    indexador: um(INDEXADORES, t?.indexador),
-    taxa: numero(t?.taxa),
-    adicional: extra(t),
-    emissao: data(t?.emissao),
-    liquidez: typeof t?.liquidez === 'boolean' ? t.liquidez : undefined,
-    quantidade: numero(t?.quantidade),
-    valorExtrato: numero(t?.valorExtrato),
-    dataExtrato: numero(t?.valorExtrato) ? (data(t?.dataExtrato) ?? extrato.data) : undefined,
-    extratoData: extrato.data, // para um extrato antigo não passar por cima de um novo
-  }));
+  const linhas = aceitos.map((t) => lerTitulo(t, extrato));
   return { extrato, linhas, recusados };
 }
 
@@ -74,7 +118,7 @@ export const faltando = (linha) => [...OBRIGATORIOS.filter((campo) => linha[camp
 
 // Título sem algum dado da conta: guardado como veio, fora das contas, para completar depois.
 export function guardarIncompleto(linha) {
-  const limpa = Object.fromEntries(Object.entries(linha).filter(([k, v]) => v !== undefined && !['posicao', 'mesmoTitulo'].includes(k)
+  const limpa = Object.fromEntries(Object.entries(linha).filter(([k, v]) => v !== undefined && !['posicao', 'mesmoTitulo', 'naoLidos'].includes(k)
     && (k !== 'juros' || perguntaJuros(linha))));
   return { nome: semNome(linha), instituicao: SEM_BANCO, ...limpa, incompleto: true };
 }
@@ -166,7 +210,7 @@ export function mesclar(guardados, linhas, hoje = new Date().toISOString().slice
   const prontas = linhas.map((linha, i) => {
     const motivo = deFora(linha) ? 'o painel não calcula Tesouro com juros semestrais, Renda+ nem Educa+' : naoSuportado(linha);
     if (motivo) throw new Error(`${linha.nome ?? semNome(linha)}: ${motivo}.`);
-    const limpa = Object.fromEntries(Object.entries(linha).filter(([k, v]) => v !== undefined && !['juros', 'posicao', 'mesmoTitulo'].includes(k)));
+    const limpa = Object.fromEntries(Object.entries(linha).filter(([k, v]) => v !== undefined && !['juros', 'posicao', 'mesmoTitulo', 'naoLidos'].includes(k)));
     if (!['cdi', 'selic'].includes(limpa.indexador)) delete limpa.adicional;
     limpa.instituicao ??= SEM_BANCO;
     return { limpa, posicao: linha.posicao ?? i + 1, escolha: linha.mesmoTitulo, alvo: -1, candidatos: [] };
