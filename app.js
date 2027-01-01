@@ -4,7 +4,7 @@ import { REGRAS } from './regras.js';
 import { CARTEIRA_FICTICIA } from './carteira-ficticia.js';
 import { TIPOS, lerImportacao, faltando, avisosImportacao, mesclar, perguntaJuros, deFora, igualGuardado, guardarIncompleto, ordenarPorData, jaCompletado, completarComGuardado } from './importacao.js';
 import { CHAVES, SEM_GRAVAR, abrir, gravar, juntar, corrigirSeparado, lerCopia, restaurar, posicaoSeparado, paraSalvarIlegivel } from './armazenamento.js';
-import { prazo, pontosAbaixo, mudancas, resumoFGC, pedidoParaCopiar } from './textos.js';
+import { prazo, pontosAbaixo, mudancas, pedidoParaCopiar } from './textos.js';
 
 const tela = document.getElementById('tela');
 const CORES = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23'];
@@ -106,7 +106,7 @@ const totalInvestido = () => {
 const importacaoAberta = () => (pendente && location.hash !== '#importar'
   ? aviso(`A importação não terminou: ${fila.length + 1} arquivo(s) ainda não foram gravados e não entram nas contas. <a href="#importar">Terminar em Importar</a>.`) : '');
 const cabecalho = (nome) => `<header><h1>${nome}</h1><p>Posição em ${D(hoje)}${ficticia ? ' · carteira fictícia' : ''}</p></header>
-${importacaoAberta()}${dataDosDados()}${dados.parciais.length ? aviso(`${dados.parciais.length} título(s) importado(s) com dados faltando: aparecem com o que há, e o resto vazio com o motivo. <a href="#carteira">Completar na Carteira</a>.`) : ''}${comProblema().length ? aviso(`${comProblema().length} título(s) guardado(s) com problema ficaram fora das contas. Nada foi apagado. <a href="#carteira">Corrigir ou apagar na Carteira</a>.`) : ''}`;
+${importacaoAberta()}${dataDosDados()}${nome !== 'Resumo' && dados.parciais.length ? aviso(`${dados.parciais.length} título(s) importado(s) com dados faltando: aparecem com o que há, e o resto vazio com o motivo. <a href="#carteira">Completar na Carteira</a>.`) : ''}${comProblema().length ? aviso(`${comProblema().length} título(s) guardado(s) com problema ficaram fora das contas. Nada foi apagado. <a href="#carteira">Corrigir ou apagar na Carteira</a>.`) : ''}`;
 
 const alertaFGC = () => {
   const avisos = dados.fgc.acimaDoLimite.map((i) => aviso(`<b>FGC:</b> ${esc(i)} soma ${R(dados.fgc.porInstituicao[i])}, acima da garantia de ${R(REGRAS.fgc.porInstituicao)}.`));
@@ -123,16 +123,10 @@ const avisoEncerrados = () => (dados.encerradas.length
 const listaVencimentos = (linhas) => `<ul class="linha">${linhas.map((l) => `<li class="${l.venc.situacao === 'em dia' ? '' : 'urg'}"><time>${D(l.vencimento)}</time><span>${esc(l.nome)}<small>${esc(l.instituicao)} · ${l.venc.situacao === 'em dia' ? '' : '⚠ '}${prazo(l.venc)}</small></span><b>${l.valorFim === null ? '—' : R(l.valorFim)}</b></li>`).join('')}</ul>`;
 
 // O essencial antes do número grande: o que vence, o próximo e o FGC.
+// Só o que não aparece em outro quadro: o que venceu há pouco.
 function resumoRapido() {
-  const { itens, proximo } = c.proximos(comVencimento());
-  const total = itens.reduce((s, l) => s + (l.valorFim ?? 0), 0);
-  const semValor = itens.filter((l) => l.valorFim === null).length;
-  const alerta = resumoFGC(dados.fgc, dados.fgcVencimento, dados.fgcTetoVencimento);
   const venceram = c.venceuHaPouco(dados.encerradas);
-  const fgc = alerta ? `<span class="atencao">⚠ ${esc(alerta)}</span>` : 'dentro do limite';
-  return `<article class="card curto" aria-label="Resumo rápido">${venceram.length ? `<p class="atencao"><b>⚠ Venceu há pouco:</b> ${venceram.map((l) => `${esc(l.nome)} (${esc(l.instituicao)}), ${R(l.hoje.liquido)}`).join('; ')} (líquido estimado). Confira se o dinheiro caiu na conta.</p>` : ''}<p><b>Nos próximos ${REGRAS.avisoVencimentoDias} dias:</b> ${itens.length ? `<span class="atencao">⚠ ${itens.length} título(s) · ${semValor === itens.length ? 'valor não calculado: faltam dados' : `${R(total)} (estimativa${semValor ? `, sem ${semValor} com dados faltando` : ''})`}</span>` : 'nada'}</p>
-<p><b>Próximo:</b> ${proximo ? `${esc(proximo.nome)} · ${D(proximo.vencimento)} (${prazo(proximo.venc)})` : 'nenhum título aberto'}</p>
-<p><b>FGC:</b> ${fgc}</p></article>`;
+  return venceram.length ? `<article class="card curto"><p class="atencao"><b>⚠ Venceu há pouco:</b> ${venceram.map((l) => `${esc(l.nome)} (${esc(l.instituicao)}), ${R(l.hoje.liquido)}`).join('; ')} (líquido estimado). Confira se o dinheiro caiu na conta.</p></article>` : '';
 }
 function venceLogo() {
   const { itens, proximo } = c.proximos(comVencimento());
@@ -285,7 +279,6 @@ const cartoesPorInstituicao = (grupos) => `<div class="insts">${grupos.map((g) =
 <div class="comp"><div><small>Aplicado</small><b>${R(g.aplicado)}</b></div><div><small>Bruto</small><b>${R(g.bruto)}</b></div><div><small>Líquido</small><b>${g.semLiquido === g.itens.length ? '—' : R(g.liquido)}</b></div></div>
 ${g.semLiquido ? `<p class="leg atencao">${g.semLiquido} título(s) sem líquido (faltam dados): fora da soma do líquido.</p>` : ''}
 <h3>Onde está o dinheiro (valor bruto)</h3>${composicao(g)}
-<h3>Rendimento contra o CDI</h3>${barrasCDI(g.itens)}
 <h3>Títulos</h3>${g.itens.map(detalhesDoTitulo).join('')}</article>`).join('')}</div>`;
 
 const valeComparar = (itens) => {
@@ -368,7 +361,7 @@ function evolucao(grupos) {
   const linhas = itens.map((a) => ({ a, ...(a.cdi === null ? { pontos: [] } : linhaDoAtivo(a)) }));
   const com = linhas.filter((l) => l.pontos.length).sort((p, q) => q.a.cdi - p.a.cdi);
   const fora = linhas.filter((l) => !l.pontos.length);
-  const deFora = fora.length ? `<p class="atencao">Sem gráfico:</p><ul class="leg">${fora.map(({ a }) => `<li><b>${a.n}. ${esc(a.nome)}</b> (${esc(a.instituicao)}): ${semComparar(a)}</li>`).join('')}</ul><p class="leg"><a href="#carteira">Completar na Carteira</a>.</p>` : '';
+  const deFora = fora.length ? `<p class="leg"><span class="atencao">${fora.length} título(s) fora dos gráficos por falta de dados.</span> <a href="#carteira">Completar na Carteira</a>.</p>` : '';
   let quadros = '';
   if (com.length) {
     const valores = com.flatMap((l) => l.pontos.map((p) => p[1]));
@@ -399,7 +392,6 @@ function motivo({ item: a, acao, falta }) {
   const quanto = a.cdi === null ? '' : `${inteiro(a.cdi)} do CDI (${a.acima >= 0 ? '+' : '−'}${R(Math.abs(a.acima))}).`;
   const prazo = falta === null ? '' : falta <= 0 ? ' Já venceu.' : ` Faltam ${falta} dia(s) para o vencimento.`;
   const resgatar = a.liquidez === true ? ' Permite resgate antes.' : a.liquidez === false ? ' Não permite resgate antes.' : ' Confirme no banco se permite resgate antes.';
-  if (acao === 'semDados') return `${semComparar(a)}. Complete na Carteira para entrar na avaliação.`;
   if (acao === 'substituir') return `${quanto} Rende abaixo do mercado e tem resgate: procure uma aplicação que pague mais.${prazo}`;
   if (acao === 'naoRenovar') return `${quanto} Rende abaixo do mercado.${resgatar}${prazo} No vencimento, leve o dinheiro para outra aplicação.`;
   if (acao === 'reserva') return `${quanto} A diferença é esperada no Tesouro Selic: custódia da B3 e preço de resgate. Em troca, há liquidez diária e o risco do governo federal. Guarde como reserva de emergência; o que passar disso pode ir para algo que renda mais.`;
@@ -425,7 +417,7 @@ function cartaoParecer(grupos) {
   ].filter(Boolean);
   return `<article class="card parecer"><h2>Parecer técnico · renda fixa</h2>
 <p>${veredito}</p><p>${conclusao}</p>
-<h3>Título por título</h3><ol class="pareceres">${avaliados.map((t) => { const [classe, rotulo] = ACOES[t.acao]; return `<li><p class="${classe}"><b>${rotulo}</b></p><p><b>${esc(t.item.nome)}</b> <small>${esc(t.item.instituicao)}</small></p><p>${motivo(t)}</p>${t.ir ? `<p class="atencao">Em ${t.ir.dias} dia(s) o IR cai para ${PT(t.ir.aliquota)}: resgatar antes disso custa cerca de ${R(t.ir.economia)} a mais.</p>` : ''}</li>`; }).join('')}</ol>
+<h3>Título por título</h3><ol class="pareceres">${avaliados.filter((t) => t.acao !== 'semDados').map((t) => { const [classe, rotulo] = ACOES[t.acao]; return `<li><p class="${classe}"><b>${rotulo}</b></p><p><b>${esc(t.item.nome)}</b> <small>${esc(t.item.instituicao)}</small></p><p>${motivo(t)}</p>${t.ir ? `<p class="atencao">Em ${t.ir.dias} dia(s) o IR cai para ${PT(t.ir.aliquota)}: resgatar antes disso custa cerca de ${R(t.ir.economia)} a mais.</p>` : ''}</li>`; }).join('')}</ol>${quais('semDados').length ? `<p class="leg atencao">${quais('semDados').length} título(s) sem avaliação por falta de dados.</p>` : ''}
 <h3>Riscos da carteira</h3><ul>${riscos.map((r) => `<li>${r}</li>`).join('')}</ul>
 <h3>Régua para escolher o substituto (prazo de 1 a 2 anos)</h3><ul><li>CDB: pelo menos <b>100% do CDI</b>.</li><li>LCI ou LCA nova (paga ${PT(REGRAS.lciLca.aliquotaDepois)} de IR): pelo menos <b>${PT(c.equivalenteIsento(1, 361))} do CDI</b>.</li><li>Prazo e resgate precisam combinar com quando você vai usar o dinheiro.</li></ul>
 <p class="leg">Este parecer é feito por regras automáticas, com os critérios de um analista de renda fixa: rendimento líquido contra o CDI (a referência do mercado), imposto, resgate, prazo e FGC. Ele não conhece as ofertas de hoje dos bancos (digite uma em <a href="#comparacao">Comparação</a>), mede o passado, não promete o futuro e não substitui um profissional certificado.</p></article>`;
@@ -641,7 +633,6 @@ ${avisoEncerrados()}
 ${avisosDosTitulos()}
 ${alertaFGC()}
 ${cartoesPorInstituicao(grupos)}
-<article class="card"><h2>Carteira</h2>${tabela()}</article>
 ${graficoPontos()}
 ${cartaoParecer(grupos)}`}`;
   },
