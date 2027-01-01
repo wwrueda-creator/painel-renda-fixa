@@ -13,6 +13,9 @@ seguindo o formato abaixo. Regras:
 - O painel não calcula Tesouro com juros semestrais, Renda+ e Educa+: não os converta em
   outro tipo nem os coloque no arquivo. Apenas me diga quais ficaram de fora.
 - Escreva o nome completo do título, como está no extrato.
+- Use exatamente os nomes de campo do formato abaixo. Números com ponto decimal e sem "R$"; datas como AAAA-MM-DD.
+- `valorExtrato` é o valor atualizado (bruto) que o extrato mostra. Se ele não mostrar a data dessa posição, deixe a data null.
+- `carencia` é a data a partir da qual dá para resgatar, quando aparecer.
 - Não inclua CPF, número de conta nem nome de pessoa.
 - No fim, liste os campos que ficaram vazios.
 ```
@@ -36,6 +39,7 @@ seguindo o formato abaixo. Regras:
       "indexador": "cdi",
       "taxa": 1.00,
       "liquidez": true,
+      "carencia": null,
       "adicional": null,
       "emissao": null,
       "valorExtrato": 1100.00,
@@ -51,6 +55,7 @@ seguindo o formato abaixo. Regras:
 - `adicional`: só quando o extrato mostra índice mais taxa (ex.: "Selic + 0,05%": `indexador` `selic`, `taxa` `1.00`, `adicional` `0.0005`). Senão, `null`.
 - `emissao`: data de emissão da LCI ou LCA, se aparecer (ela decide o imposto). Senão, `null`.
 - `extrato.data`: a data do extrato. O `valorExtrato` só vale junto com ela; se não houver, o painel vai pedir.
+- `carencia`: data de carência para resgate, se aparecer. Senão, `null`.
 - `liquidez`: `true` se permite resgate antes do vencimento.
 - `totalAplicado`: o total escrito no extrato (serve para conferir a soma). Se não houver, `null`.
 - `quantidade`: só para o Tesouro, a quantidade de títulos (permite usar o preço oficial do dia). Se não aparecer, `null`.

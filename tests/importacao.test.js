@@ -18,7 +18,7 @@ test('campo não lido fica vazio, nunca inventado', () => {
 });
 
 test('valor com tipo errado conta como não lido', () => {
-  const { linhas } = lerImportacao(arquivo([bruto({ aplicado: '1.000,00', inicio: '02/01/2026', tipo: 'Ação' })]));
+  const { linhas } = lerImportacao(arquivo([bruto({ aplicado: 'mil', inicio: '01/2026', tipo: 'Ação' })]));
   assert.deepEqual(faltando(linhas[0]), ['tipo', 'aplicado', 'inicio']);
 });
 

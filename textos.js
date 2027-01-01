@@ -14,7 +14,7 @@ export const pontosAbaixo = (v) => `${v.toFixed(1).replace('.', ',')} ${Number(v
 const CAMPOS = {
   nome: ['Nome'], tipo: ['Tipo'], instituicao: ['Instituição'], aplicado: ['Aplicado', R], inicio: ['Data da aplicação', D],
   vencimento: ['Vencimento', D], indexador: ['Rendimento'], taxa: ['Taxa', Pct], adicional: ['Taxa extra', Pct], emissao: ['Data de emissão', D],
-  liquidez: ['Resgate antecipado', (v) => (v ? 'permite' : 'não permite')], valorExtrato: ['Valor no extrato', R], dataExtrato: ['Data do valor', D],
+  liquidez: ['Resgate antecipado', (v) => (v ? 'permite' : 'não permite')], carencia: ['Carência', D], valorExtrato: ['Valor no extrato', R], dataExtrato: ['Data do valor', D],
   quantidade: ['Quantidade', (v) => String(v).replace('.', ',')], codigo: ['Código'],
 };
 
