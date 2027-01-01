@@ -1,7 +1,7 @@
 // Dados FALSOS. Título com dados faltando: aparece com o que dá para saber; o resto fica vazio, com o motivo.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { carteira, parcial } from '../calculos.js';
+import { carteira, parcial, linhaParcial } from '../calculos.js';
 
 const indices = { cdi: 0.1, selic: 0.1, ipca: 0.04, data: '2026-12-30', ipcaData: '2026-11-01', precos: { data: '2026-12-30', titulos: { 'Tesouro IPCA+|2035-05-15': 2000 } } };
 const hoje = '2026-12-31';
@@ -63,4 +63,19 @@ test('totais: entram os incompletos com líquido; os outros são contados à par
 test('FGC conta também o que está incompleto', () => {
   const d = carteira([], hoje, indices, [{ ...sem('inicio', 'aplicado'), valorExtrato: 260000, dataExtrato: '2026-11-30' }]);
   assert.deepEqual(d.fgc.acimaDoLimite, ['Banco Exemplo']);
+});
+
+test('total investido soma todos os importados, mesmo sem cálculo; vencido fica fora', () => {
+  const d = carteira([{ id: 't1', ...sem('incompleto') }], hoje, indices, [
+    { ...sem('inicio'), nome: 'VW', aplicado: 300 }, { ...sem('taxa', 'vencimento'), nome: 'C6', aplicado: 200 },
+    { ...sem('aplicado', 'inicio'), valorExtrato: 900, dataExtrato: '2026-11-30' }, { ...sem('inicio'), aplicado: 5000, vencimento: '2026-01-05' }]);
+  assert.deepEqual(d.investido, { total: 1500, titulos: 4, semAplicado: 1 });
+});
+
+test('linha do gráfico: com data da aplicação há linha; sem ela, nenhuma', () => {
+  assert.equal(linhaParcial(parcial(sem('inicio'), hoje, indices), hoje, indices), null);
+  const comExtrato = parcial({ ...sem('taxa'), valorExtrato: 1200, dataExtrato: '2026-11-30' }, hoje, indices);
+  assert.deepEqual(linhaParcial(comExtrato, hoje, indices), [['2025-01-02', 0], [hoje, 17]]);
+  const estimado = linhaParcial(parcial(sem('vencimento'), hoje, indices), hoje, indices);
+  assert.ok(estimado.length > 12 && estimado.at(-1)[1] > 0);
 });

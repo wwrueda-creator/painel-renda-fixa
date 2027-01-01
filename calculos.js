@@ -341,6 +341,14 @@ export function parcial(t, hoje, indices) {
   };
 }
 
+// Linha do gráfico de um título incompleto. Sem a data da aplicação (ou sem líquido) não há linha.
+export function linhaParcial(p, hoje, indices) {
+  if (p.liquido === null || p.inicio >= hoje) return null;
+  // Com estimativa pela taxa, o caminho mês a mês; com valor do extrato, só o começo e o valor conhecido.
+  if (p.fonte === 'estimativa') return serie({ ...p, vencimento: p.vencimento ?? DATA_MAXIMA }, hoje, indices);
+  return [[p.inicio, 0], [p.vencimento ? menor(hoje, p.vencimento) : hoje, centavos((p.liquido / p.aplicado - 1) * 100)]];
+}
+
 export function carteira(titulos, hoje, indices, incompletos = []) {
   const ordenados = [...titulos].sort((a, b) => a.vencimento.localeCompare(b.vencimento));
   const abertos = ordenados.filter((t) => !encerrado(t, hoje));
@@ -388,6 +396,12 @@ export function carteira(titulos, hoje, indices, incompletos = []) {
       noVencimento: soma((l) => l.fim.liquido, (l) => l.noVencimento ?? 0),
     },
     parciais,
+    // Tudo o que foi aplicado e continua em aberto, calculável ou não.
+    investido: {
+      total: centavos([...abertas, ...parciais.filter((l) => !l.encerrado)].reduce((s, l) => s + (l.aplicado ?? 0), 0)),
+      titulos: abertas.length + parciais.filter((l) => !l.encerrado).length,
+      semAplicado: parciais.filter((l) => !l.encerrado && l.aplicado === null).length,
+    },
     foraDoTotal: {
       quantos: semLiquido.length,
       aplicado: centavos(semLiquido.reduce((s, l) => s + (l.aplicado ?? 0), 0)),
