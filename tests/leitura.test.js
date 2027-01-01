@@ -48,3 +48,7 @@ test('carência é guardada e impede a sugestão de troca antes dela', () => {
   assert.match(m.avisos.join(' '), /carência até 01\/06\/2027/);
   assert.deepEqual(faltando(l), []);
 });
+
+test('"valorInvestido" também é o valor aplicado', () => {
+  assert.equal(ler({ nome: 'C6', tipo: 'CDB', valorInvestido: 500 }).aplicado, 500);
+});

@@ -46,7 +46,7 @@ function taxaDe(v, indexador) {
 const simNao = (v) => (typeof v === 'boolean' ? v : { sim: true, nao: false }[simples(v)]);
 
 // Outros nomes que o mesmo campo pode ter no arquivo.
-const OUTROS_NOMES = { aplicado: ['valorAplicado'], valorExtrato: ['valorAtualizado', 'valorBruto', 'saldoBruto'], inicio: ['dataAplicacao', 'dataInicio'],
+const OUTROS_NOMES = { aplicado: ['valorAplicado', 'valorInvestido', 'valorAplicacao', 'valorInicial', 'investido'], valorExtrato: ['valorAtualizado', 'valorBruto', 'saldoBruto'], inicio: ['dataAplicacao', 'dataInicio'],
   vencimento: ['dataVencimento'], instituicao: ['emissor', 'banco'], carencia: ['dataCarencia'], dataExtrato: ['dataPosicao'] };
 const CONHECIDOS = ['codigo', 'nome', 'tipo', 'instituicao', 'aplicado', 'inicio', 'vencimento', 'indexador', 'taxa', 'adicional', 'emissao', 'liquidez', 'quantidade', 'valorExtrato', 'dataExtrato', 'carencia'];
 const canonico = (chave) => Object.keys(OUTROS_NOMES).find((c) => OUTROS_NOMES[c].includes(chave)) ?? chave;

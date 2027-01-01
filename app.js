@@ -86,12 +86,27 @@ const foraDoNumero = () => {
   const f = dados.foraDoTotal;
   return f.quantos ? aviso(`Fora do número acima: ${f.quantos} título(s) sem dados para calcular o líquido${f.aplicado ? ` · aplicado ${R(f.aplicado)}` : ''}${f.bruto ? ` · valor bruto conhecido ${R(f.bruto)}` : ''}. O motivo de cada um está na Carteira.`) : '';
 };
+// Título por título, o que entrou na soma e o que ficou de fora.
+function comoFoiSomado() {
+  const linha = (l, valor, como) => `<li><b>${esc(l.nome ?? 'Sem nome')}</b> (${esc(l.instituicao ?? 'Não informada')}): ${valor === null ? '' : `${R(valor)} · `}${como}</li>`;
+  return `<details><summary>Ver o que foi somado, título por título</summary><ul class="leg">${[
+    ...dados.abertas.map((l) => linha(l, l.aplicado, 'valor aplicado')),
+    ...abertosParciais().map((l) => (l.aplicado !== null ? linha(l, l.aplicado, 'valor aplicado')
+      : l.valorExtrato ? linha(l, l.valorExtrato, 'valor atual do extrato (o aplicado não veio)') : linha(l, null, 'não somado: o arquivo não trouxe nenhum valor'))),
+    ...dados.encerradas.map((l) => linha(l, null, `fora da soma: ${l.resgatado ? 'resgatado' : `venceu em ${D(l.vencimento)}`}`)),
+    ...dados.parciais.filter((l) => l.encerrado).map((l) => linha(l, null, `fora da soma: venceu em ${D(l.vencimento)}`)),
+    ...comProblema().map((s) => linha(s.titulo ?? {}, null, 'fora da soma: guardado com problema')),
+  ].join('')}</ul><p class="leg">Título que não está nesta lista não foi gravado: importe o arquivo dele de novo.</p></details>`;
+}
 const totalInvestido = () => {
   const i = dados.investido;
-  return `<p class="investido"><small>Total investido · ${i.titulos} título(s)</small><b>${R(i.total)}</b>${i.semAplicado ? `<small>${i.semAplicado} título(s) sem valor aplicado no arquivo não entram nesta soma.</small>` : ''}</p>`;
+  return `<div class="investido"><small>Total investido · ${i.titulos} título(s)</small><b>${R(i.total)}</b>${i.doExtrato.quantos ? `<small>Inclui ${R(i.doExtrato.valor)} de ${i.doExtrato.quantos} título(s) sem valor aplicado no arquivo: entrou o valor atual do extrato.</small>` : ''}${i.semValor ? `<small class="motivo">${i.semValor} título(s) sem nenhum valor no arquivo não somam.</small>` : ''}${comoFoiSomado()}</div>`;
 };
+// Escolheu vários arquivos e não terminou: o que falta ainda não entrou nas contas.
+const importacaoAberta = () => (pendente && location.hash !== '#importar'
+  ? aviso(`A importação não terminou: ${fila.length + 1} arquivo(s) ainda não foram gravados e não entram nas contas. <a href="#importar">Terminar em Importar</a>.`) : '');
 const cabecalho = (nome) => `<header><h1>${nome}</h1><p>Posição em ${D(hoje)}${ficticia ? ' · carteira fictícia' : ''}</p></header>
-${dataDosDados()}${dados.parciais.length ? aviso(`${dados.parciais.length} título(s) importado(s) com dados faltando: aparecem com o que há, e o resto vazio com o motivo. <a href="#carteira">Completar na Carteira</a>.`) : ''}${comProblema().length ? aviso(`${comProblema().length} título(s) guardado(s) com problema ficaram fora das contas. Nada foi apagado. <a href="#carteira">Corrigir ou apagar na Carteira</a>.`) : ''}`;
+${importacaoAberta()}${dataDosDados()}${dados.parciais.length ? aviso(`${dados.parciais.length} título(s) importado(s) com dados faltando: aparecem com o que há, e o resto vazio com o motivo. <a href="#carteira">Completar na Carteira</a>.`) : ''}${comProblema().length ? aviso(`${comProblema().length} título(s) guardado(s) com problema ficaram fora das contas. Nada foi apagado. <a href="#carteira">Corrigir ou apagar na Carteira</a>.`) : ''}`;
 
 const alertaFGC = () => {
   const avisos = dados.fgc.acimaDoLimite.map((i) => aviso(`<b>FGC:</b> ${esc(i)} soma ${R(dados.fgc.porInstituicao[i])}, acima da garantia de ${R(REGRAS.fgc.porInstituicao)}.`));
@@ -361,6 +376,7 @@ function estado() {
     if (deFora(l)) return { titulo: 'fica de fora', texto: aviso('O painel não calcula Tesouro com juros semestrais. Este título não será gravado.') };
     if (faltando(l).length) {
       if (jaCompletado(meus.titulos, guardarIncompleto(l))) return { titulo: 'já foi completado: fica como está', texto: '' };
+      if (meus.separados.some((s) => JSON.stringify(s.titulo) === JSON.stringify(guardarIncompleto(l)))) return { titulo: 'já está guardado igual: não entra de novo', texto: '' };
       const repetido = l.codigo && meus.titulos.some((t) => t.codigo === l.codigo);
       return { titulo: 'incompleto: fica fora das contas', texto: naoLido(l) + aviso(esc(`${textoFalta(l)} Preencha agora ou grave assim e complete depois, na Carteira.`))
         + (repetido ? aviso('Já há um título com este código nas contas. Se for o mesmo, preencha os campos para atualizar.') : '') };
@@ -396,11 +412,12 @@ function conferencia() {
   const { avisos, incompletas, aResponder, situacao, pode, gravaveis } = estado();
   return `<article class="card" id="conferencia"><h2>Conferência · ${total > 1 ? `arquivo ${total - fila.length} de ${total} · ` : ''}${esc(extrato.instituicao ?? 'instituição não lida')}${extrato.data ? ` · extrato de ${D(extrato.data)}` : ' · extrato sem data'}</h2>
 <p>Compare cada campo com o extrato antes de gravar. Campo vazio não foi lido.</p>
+${fila.length ? aviso(`Faltam ${fila.length} arquivo(s) depois deste. Só entra nas contas o que você gravar.`) : ''}
 ${recusados.map((r) => aviso(`Ficou de fora: <b>${esc(r.nome)}</b>. Motivo: ${r.motivo}.`)).join('')}
 <div id="conf-avisos">${htmlAvisos(avisos)}</div>
 ${linhas.map((l, k) => `<fieldset><legend>Título ${k + 1} · ${esc(situacao[k].titulo)}</legend><div class="detalhe">${situacao[k].texto}</div><form class="grade">${Object.keys(ROTULOS).map((n) => campo(l, k, n) + (n === 'tipo' ? campoJuros(l, k) : '')).join('')}</form></fieldset>`).join('')}
 ${ficticia && linhas.length ? '<p class="leg">Ao gravar, a carteira fictícia sai e ficam só os títulos importados.</p>' : ''}
-<div class="botoes">${linhas.length ? `<button class="acao" id="gravar"${pode ? '' : ' disabled'}>Gravar ${gravaveis} título(s)</button>` : ''}<button class="acao" id="descartar">${total > 1 ? 'Pular este arquivo' : 'Descartar'}</button></div>
+<div class="botoes">${linhas.length ? `<button class="acao" id="gravar"${pode ? '' : ' disabled'}>Gravar ${gravaveis} título(s)${fila.length ? ' e ver o próximo arquivo' : ''}</button>` : ''}<button class="acao" id="descartar">${total > 1 ? 'Pular este arquivo' : 'Descartar'}</button></div>
 <p class="leg" id="conf-faltam">${textoFaltam(incompletas, aResponder)}</p></article>`;
 }
 
@@ -457,7 +474,7 @@ function corrigir(controle) {
   tela.querySelector('#conf-faltam').textContent = textoFaltam(incompletas, aResponder);
   if (name === 'mesmoTitulo') tela.querySelector(`[data-linha="${controle.dataset.linha}"][name=mesmoTitulo]`)?.focus();
   tela.querySelector('#gravar').disabled = !pode;
-  tela.querySelector('#gravar').textContent = `Gravar ${gravaveis} título(s)`;
+  tela.querySelector('#gravar').textContent = `Gravar ${gravaveis} título(s)${fila.length ? ' e ver o próximo arquivo' : ''}`;
 }
 
 function gravarImportacao() {
