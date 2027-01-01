@@ -45,3 +45,10 @@ main{padding:calc(14px + env(safe-area-inset-top)) max(12px,env(safe-area-inset-
 .tb td small.motivo{color:var(--warn);max-width:320px}a.mini{display:inline-flex;align-items:center;min-height:44px}
 .investido{margin-bottom:10px}.investido b{display:block;font-size:22px}
 .investido summary{min-height:44px;font-size:13px}.investido small.motivo{color:var(--warn)}
+h3{font-size:13px;margin:16px 0 6px}
+.insts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(330px,100%),1fr));gap:16px;align-items:start}
+.partes{display:flex;gap:2px;height:16px;border-radius:4px;overflow:hidden}.partes i{display:block;min-width:3px}.fatia{display:inline-flex;align-items:center;gap:4px;margin:0 10px 6px 0}
+ol.cdi{list-style:none;font-size:13px}.cdi li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:2px 8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--bd)}.cdi .nome small{display:block}
+.trilha{grid-column:2/-1;position:relative;height:8px;background:var(--side);border-radius:4px}.trilha s{position:absolute;left:0;top:0;bottom:0;border-radius:4px}.trilha u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--tx)}.cdi li>small{grid-column:2/-1}
+.inst dl{margin:0 0 8px}.inst dl div{display:flex;justify-content:space-between;gap:12px;padding:3px 0;border-bottom:1px solid var(--bd)}.inst dd{text-align:right;color:var(--tx)}.inst summary{min-height:44px}
+.chaves b{white-space:nowrap}

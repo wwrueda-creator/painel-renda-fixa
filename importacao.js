@@ -47,8 +47,8 @@ const simNao = (v) => (typeof v === 'boolean' ? v : { sim: true, nao: false }[si
 
 // Outros nomes que o mesmo campo pode ter no arquivo.
 const OUTROS_NOMES = { aplicado: ['valorAplicado', 'valorInvestido', 'valorAplicacao', 'valorInicial', 'investido'], valorExtrato: ['valorAtualizado', 'valorBruto', 'saldoBruto'], inicio: ['dataAplicacao', 'dataInicio'],
-  vencimento: ['dataVencimento'], instituicao: ['emissor', 'banco'], carencia: ['dataCarencia'], dataExtrato: ['dataPosicao'] };
-const CONHECIDOS = ['codigo', 'nome', 'tipo', 'instituicao', 'aplicado', 'inicio', 'vencimento', 'indexador', 'taxa', 'adicional', 'emissao', 'liquidez', 'quantidade', 'valorExtrato', 'dataExtrato', 'carencia'];
+  vencimento: ['dataVencimento'], instituicao: ['banco', 'corretora'], carencia: ['dataCarencia'], dataExtrato: ['dataPosicao'] };
+const CONHECIDOS = ['codigo', 'nome', 'tipo', 'instituicao', 'emissor', 'aplicado', 'inicio', 'vencimento', 'indexador', 'taxa', 'adicional', 'emissao', 'liquidez', 'quantidade', 'valorExtrato', 'dataExtrato', 'carencia'];
 const canonico = (chave) => Object.keys(OUTROS_NOMES).find((c) => OUTROS_NOMES[c].includes(chave)) ?? chave;
 const veio = (v) => v !== null && v !== undefined && v !== '';
 
@@ -60,7 +60,8 @@ function lerTitulo(original, extrato) {
     codigo: texto(t.codigo),
     nome: texto(t.nome),
     tipo: tipoDe(t.tipo),
-    instituicao: texto(t.instituicao),
+    instituicao: texto(t.instituicao) ?? texto(t.emissor),
+    emissor: texto(t.emissor),
     aplicado: numero(t.aplicado),
     inicio: data(t.inicio),
     vencimento: data(t.vencimento),
@@ -118,7 +119,7 @@ export const faltando = (linha) => [...OBRIGATORIOS.filter((campo) => linha[camp
 
 // Título sem algum dado da conta: guardado como veio, fora das contas, para completar depois.
 export function guardarIncompleto(linha) {
-  const limpa = Object.fromEntries(Object.entries(linha).filter(([k, v]) => v !== undefined && !['posicao', 'mesmoTitulo', 'naoLidos'].includes(k)
+  const limpa = Object.fromEntries(Object.entries(linha).filter(([k, v]) => v !== undefined && !['posicao', 'mesmoTitulo', 'naoLidos', 'doGuardado'].includes(k)
     && (k !== 'juros' || perguntaJuros(linha))));
   return { nome: semNome(linha), instituicao: SEM_BANCO, ...limpa, incompleto: true };
 }
@@ -205,12 +206,25 @@ function aConfirmar(antes, depois, resgatado) {
   ];
 }
 
+// Campo que o extrato não traz, mas que a pessoa já informou antes (ex.: a data da aplicação).
+// Só quando há um único título aberto com a mesma instituição, tipo, aplicado e vencimento.
+export function completarComGuardado(linha, titulos) {
+  const vazios = OBRIGATORIOS.filter((c) => linha[c] === undefined);
+  if (!vazios.length || !linha.aplicado || !linha.vencimento) return linha;
+  const iguais = titulos.filter((t) => !t.resgatado && mesmoBanco(t, { instituicao: linha.instituicao ?? SEM_BANCO })
+    && t.aplicado === linha.aplicado && t.vencimento === linha.vencimento && (!linha.tipo || t.tipo === linha.tipo)
+    && (!linha.codigo || !t.codigo || normal(t.codigo) === normal(linha.codigo)));
+  if (iguais.length !== 1) return linha;
+  const usados = vazios.filter((c) => iguais[0][c] !== undefined);
+  return { ...linha, ...Object.fromEntries(usados.map((c) => [c, iguais[0][c]])), doGuardado: usados };
+}
+
 // Cada título guardado só pode corresponder a uma linha do extrato.
 export function mesclar(guardados, linhas, hoje = new Date().toISOString().slice(0, 10)) {
   const prontas = linhas.map((linha, i) => {
     const motivo = deFora(linha) ? 'o painel não calcula Tesouro com juros semestrais, Renda+ nem Educa+' : naoSuportado(linha);
     if (motivo) throw new Error(`${linha.nome ?? semNome(linha)}: ${motivo}.`);
-    const limpa = Object.fromEntries(Object.entries(linha).filter(([k, v]) => v !== undefined && !['juros', 'posicao', 'mesmoTitulo', 'naoLidos'].includes(k)));
+    const limpa = Object.fromEntries(Object.entries(linha).filter(([k, v]) => v !== undefined && !['juros', 'posicao', 'mesmoTitulo', 'naoLidos', 'doGuardado'].includes(k)));
     if (!['cdi', 'selic'].includes(limpa.indexador)) delete limpa.adicional;
     limpa.instituicao ??= SEM_BANCO;
     return { limpa, posicao: linha.posicao ?? i + 1, escolha: linha.mesmoTitulo, alvo: -1, candidatos: [] };
@@ -266,6 +280,16 @@ export function mesclar(guardados, linhas, hoje = new Date().toISOString().slice
       let id;
       do { proximo += 1; id = `t${proximo}`; } while (titulos.some((t) => t.id === id));
       k = titulos.push({ id, nome: semNome(limpa), ...limpa }) - 1;
+    }
+    // Cada extrato deixa um ponto no histórico, inclusive os antigos importados depois.
+    if (!antes || antes.aplicado === limpa.aplicado) {
+      const pontos = new Map([...(antes?.historico ?? []), ...(antigo ? [limpa, antes] : [antes, limpa])
+        .filter((t) => t?.valorExtrato && t.dataExtrato).map((t) => ({ data: t.dataExtrato, valor: t.valorExtrato }))].map((x) => [x.data, x.valor]));
+      if (pontos.size > 1) titulos[k] = { ...titulos[k], historico: [...pontos].sort().map(([data, valor]) => ({ data, valor })) };
+    } else if (!antigo && titulos[k].historico) {
+      // Mudou o aplicado (resgate parcial): os valores antigos não se comparam mais.
+      const { historico, ...semHistorico } = titulos[k];
+      titulos[k] = semHistorico;
     }
     try { validarTitulos([titulos[k]]); } catch (erro) { throw new Error(erro.message.replace(/^Título 1:/, `Título ${posicao}:`)); }
     const resgatado = antes ? undefined : guardados.find((t, i) => t.resgatado && !usados.has(i) && parecido(t, limpa));

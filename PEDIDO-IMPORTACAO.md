@@ -13,6 +13,8 @@ seguindo o formato abaixo. Regras:
 - O painel não calcula Tesouro com juros semestrais, Renda+ e Educa+: não os converta em
   outro tipo nem os coloque no arquivo. Apenas me diga quais ficaram de fora.
 - Escreva o nome completo do título, como está no extrato.
+- `instituicao` é onde o dinheiro está (o banco ou a corretora do aplicativo); `emissor` é quem criou o título. Em título do Tesouro, `emissor` é null.
+- Use o nome da instituição sempre do mesmo jeito, mês após mês.
 - Use exatamente os nomes de campo do formato abaixo. Números com ponto decimal e sem "R$"; datas como AAAA-MM-DD.
 - `valorExtrato` é o valor atualizado (bruto) que o extrato mostra. Se ele não mostrar a data dessa posição, deixe a data null.
 - `carencia` é a data a partir da qual dá para resgatar, quando aparecer.
@@ -33,6 +35,7 @@ seguindo o formato abaixo. Regras:
       "nome": "CDB 100% CDI",
       "tipo": "CDB",
       "instituicao": "Banco Exemplo",
+      "emissor": "Banco Exemplo",
       "aplicado": 1000.00,
       "inicio": "2026-01-02",
       "vencimento": "2028-01-03",
