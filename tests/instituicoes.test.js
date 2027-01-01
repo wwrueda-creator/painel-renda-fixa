@@ -1,7 +1,7 @@
 // Dados FALSOS. Cartões por instituição, comparação com o CDI e histórico dos extratos.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { carteira, contraCDI, serie, serieCDI, porInstituicao, brutoEm, resultado, evolucaoCDI, acimaDoCDI } from '../calculos.js';
+import { carteira, contraCDI, serie, serieCDI, porInstituicao, brutoEm, resultado, evolucaoCDI, acimaDoCDI, parecer, equivalenteIsento } from '../calculos.js';
 import { lerImportacao, mesclar, completarComGuardado } from '../importacao.js';
 
 const indices = { cdi: 0.1, selic: 0.1, ipca: 0.04, data: '2026-12-30', ipcaData: '2026-11-01' };
@@ -102,4 +102,45 @@ test('em reais: quanto o título fez a mais ou a menos que o CDI', () => {
 test('cada item leva o id do título, para dois lotes iguais não dividirem a mesma linha', () => {
   const d = carteira([{ id: 't1', ...base }, { id: 't2', ...base, taxa: 1.2 }], hoje, indices);
   assert.deepEqual(porInstituicao(d, indices, hoje)[0].itens.map((i) => i.id).sort(), ['t1', 't2']);
+});
+
+const titulo = (extra) => ({ id: extra.nome, nome: 'A', tipo: 'CDB', instituicao: 'Banco Um', emissor: 'Banco Um', aplicado: 1000,
+  inicio: '2026-08-03', vencimento: '2028-08-03', vence: 579, liquidez: true, bruto: 1050, liquido: 1038.75, imposto: 11.25, cdi: 90, acima: -4, ...extra });
+
+test('parecer: a ação de cada título depende do rendimento, do resgate e do prazo', () => {
+  const p = parecer([titulo({ nome: 'ruim' }), titulo({ nome: 'presa', liquidez: false }), titulo({ nome: 'curta', vencimento: '2027-02-10' }),
+    titulo({ nome: 'tesouro', tipo: 'Tesouro Selic' }), titulo({ nome: 'boa', cdi: 103, acima: 2 }), titulo({ nome: 'boa curta', cdi: 103, acima: 2, vencimento: '2027-02-10' }),
+    titulo({ nome: 'sem', cdi: null, acima: null })], hoje);
+  assert.deepEqual(Object.fromEntries(p.titulos.map((t) => [t.item.nome, t.acao])),
+    { ruim: 'substituir', presa: 'naoRenovar', curta: 'naoRenovar', tesouro: 'reserva', boa: 'manter', 'boa curta': 'reaplicar', sem: 'semDados' });
+  assert.equal(p.titulos[0].item.nome, 'ruim'); // o que pede decisão vem primeiro
+  assert.equal(p.titulos.at(-1).acao, 'semDados');
+});
+
+test('parecer: avisa quando o IR vai cair em até 60 dias e quanto isso vale', () => {
+  const [t] = parecer([titulo({ inicio: '2026-07-10' })], hoje).titulos; // 174 dias; 181 em 7
+  assert.deepEqual(t.ir, { dias: 7, aliquota: 0.2, economia: 1.25 });
+  assert.equal(parecer([titulo({ inicio: '2026-10-01' })], hoje).titulos[0].ir, null);
+  assert.equal(parecer([titulo({ inicio: '2026-07-10', tipo: 'LCA', imposto: 0 })], hoje).titulos[0].ir, null);
+});
+
+test('parecer: visão geral da carteira contra o CDI, liquidez, prazos e concentração', () => {
+  const p = parecer([titulo({ nome: 'a', cdi: 90, acima: -4 }), titulo({ nome: 'b', emissor: 'Banco Dois', bruto: 3150, aplicado: 3000, liquido: 3120, acima: 10, cdi: 110, liquidez: false, vencimento: '2027-02-10' })], hoje);
+  assert.equal(p.geral.aplicado, 4000);
+  assert.equal(p.geral.liquido, 4158.75);
+  assert.equal(p.geral.acima, 6);
+  assert.ok(Math.abs(p.geral.cdi - (158.75 / 152.75) * 100) < 1e-9);
+  assert.equal(p.geral.desde, '2026-08-03');
+  assert.equal(p.geral.diario, 0.25);
+  assert.deepEqual(p.geral.vencendo, { quantos: 1, fracao: 0.75 });
+  assert.deepEqual(p.geral.maiorEmissor, { nome: 'Banco Dois', fracao: 0.75 });
+});
+
+test('o que uma aplicação nova precisa render para empatar com um CDB de 100% do CDI', () => {
+  // De 361 a 720 dias: CDB paga 17,5%; LCI/LCA nova paga 5%.
+  assert.ok(Math.abs(equivalenteIsento(1, 361) - 0.825 / 0.95) < 1e-9);
+});
+
+test('parecer: sem aviso de IR para quem não pode resgatar antes', () => {
+  assert.equal(parecer([titulo({ inicio: '2026-07-10', liquidez: false })], hoje).titulos[0].ir, null);
 });

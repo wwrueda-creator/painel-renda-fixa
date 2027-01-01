@@ -389,6 +389,48 @@ ${grupo('▼ Rendem menos que o CDI: avaliar substituição', 'down', (v) => v <
   return `<article class="card"><h2>Evolução de cada ativo contra o CDI</h2>${quadros}${deFora}</article>`;
 }
 
+// ---------- Parecer técnico ----------
+const ACOES = {
+  substituir: ['down', '▼ Substituir'], naoRenovar: ['down', '▼ Não renovar no vencimento'], reserva: ['atencao', '◆ Manter só o que for reserva'],
+  reaplicar: ['atencao', '◷ Vence logo: decidir a reaplicação'], manter: ['up', '▲ Manter'], semDados: ['', '? Sem avaliação'],
+};
+const pct = (f) => `${Math.round(f * 100)}%`;
+function motivo({ item: a, acao, falta }) {
+  const quanto = a.cdi === null ? '' : `${inteiro(a.cdi)} do CDI (${a.acima >= 0 ? '+' : '−'}${R(Math.abs(a.acima))}).`;
+  const prazo = falta === null ? '' : falta <= 0 ? ' Já venceu.' : ` Faltam ${falta} dia(s) para o vencimento.`;
+  const resgatar = a.liquidez === true ? ' Permite resgate antes.' : a.liquidez === false ? ' Não permite resgate antes.' : ' Confirme no banco se permite resgate antes.';
+  if (acao === 'semDados') return `${semComparar(a)}. Complete na Carteira para entrar na avaliação.`;
+  if (acao === 'substituir') return `${quanto} Rende abaixo do mercado e tem resgate: procure uma aplicação que pague mais.${prazo}`;
+  if (acao === 'naoRenovar') return `${quanto} Rende abaixo do mercado.${resgatar}${prazo} No vencimento, leve o dinheiro para outra aplicação.`;
+  if (acao === 'reserva') return `${quanto} A diferença é esperada no Tesouro Selic: custódia da B3 e preço de resgate. Em troca, há liquidez diária e o risco do governo federal. Guarde como reserva de emergência; o que passar disso pode ir para algo que renda mais.`;
+  if (acao === 'reaplicar') return `${quanto} Rendeu bem, mas vence em breve.${prazo} Compare as ofertas antes: a taxa nova pode ser diferente.`;
+  return `${quanto} Acompanha ou supera o mercado: não há razão técnica para trocar.${prazo}`;
+}
+
+function cartaoParecer(grupos) {
+  const itens = grupos.flatMap((g) => g.itens);
+  if (!itens.length) return '';
+  const { titulos: avaliados, geral: g } = c.parecer(itens, hoje);
+  const quais = (acao) => avaliados.filter((t) => t.acao === acao);
+  const trocar = [...quais('substituir'), ...quais('naoRenovar')];
+  const veredito = g.cdi === null ? 'Ainda não há dados suficientes para comparar a carteira com o CDI.'
+    : `Desde ${D(g.desde)}, o que pôde ser comparado (${R(g.aplicado)} aplicados) vale ${R(g.liquido)} líquidos: <b>${inteiro(g.cdi)} do CDI</b>, ${g.acima >= 0 ? `${R(g.acima)} acima` : `${R(-g.acima)} abaixo`} da referência.`;
+  const conclusao = trocar.length ? `<b class="down">Substituir ou não renovar:</b> ${trocar.map((t) => `${esc(t.item.nome)} (${esc(t.item.instituicao)})`).join('; ')}.`
+    : quais('reserva').length ? 'Nenhum título precisa ser substituído já; o que está abaixo do CDI é Tesouro Selic, que serve de reserva.' : 'Nenhum título com dados está abaixo do mercado.';
+  const riscos = [
+    g.vencendo.quantos ? `<b>Reaplicação:</b> ${pct(g.vencendo.fracao)} do dinheiro (${g.vencendo.quantos} título(s)) vence em até ${c.DIAS_DE_AVISO} dias. Escolha o destino antes, para não ficar parado na conta.` : `<b>Prazos:</b> nada vence nos próximos ${c.DIAS_DE_AVISO} dias.`,
+    `<b>Liquidez:</b> ${pct(g.diario)} do dinheiro está em títulos com resgate antecipado confirmado.`,
+    g.maiorEmissor ? `<b>Concentração:</b> o maior emissor é ${esc(g.maiorEmissor.nome)}, com ${pct(g.maiorEmissor.fracao)}.` : '',
+    dados.fgc.acimaDoLimite.length || dados.fgcVencimento.length ? `<b class="atencao">FGC:</b> ${[...new Set([...dados.fgc.acimaDoLimite, ...dados.fgcVencimento])].map(esc).join(', ')} passa do limite de ${R(REGRAS.fgc.porInstituicao)} (hoje ou no vencimento). Não aumente a posição nesse emissor.` : `<b>FGC:</b> nenhum emissor passa de ${R(REGRAS.fgc.porInstituicao)}.`,
+  ].filter(Boolean);
+  return `<article class="card parecer"><h2>Parecer técnico · renda fixa</h2>
+<p>${veredito}</p><p>${conclusao}</p>
+<h3>Título por título</h3><ol class="pareceres">${avaliados.map((t) => { const [classe, rotulo] = ACOES[t.acao]; return `<li><p class="${classe}"><b>${rotulo}</b></p><p><b>${esc(t.item.nome)}</b> <small>${esc(t.item.instituicao)}</small></p><p>${motivo(t)}</p>${t.ir ? `<p class="atencao">Em ${t.ir.dias} dia(s) o IR cai para ${PT(t.ir.aliquota)}: resgatar antes disso custa cerca de ${R(t.ir.economia)} a mais.</p>` : ''}</li>`; }).join('')}</ol>
+<h3>Riscos da carteira</h3><ul>${riscos.map((r) => `<li>${r}</li>`).join('')}</ul>
+<h3>Régua para escolher o substituto (prazo de 1 a 2 anos)</h3><ul><li>CDB: pelo menos <b>100% do CDI</b>.</li><li>LCI ou LCA nova (paga ${PT(REGRAS.lciLca.aliquotaDepois)} de IR): pelo menos <b>${PT(c.equivalenteIsento(1, 361))} do CDI</b>.</li><li>Prazo e resgate precisam combinar com quando você vai usar o dinheiro.</li></ul>
+<p class="leg">Este parecer é feito por regras automáticas, com os critérios de um analista de renda fixa: rendimento líquido contra o CDI (a referência do mercado), imposto, resgate, prazo e FGC. Ele não conhece as ofertas de hoje dos bancos (digite uma em <a href="#comparacao">Comparação</a>), mede o passado, não promete o futuro e não substitui um profissional certificado.</p></article>`;
+}
+
 // ---------- Conferência da importação ----------
 let pendente = null; // o que foi lido e ainda não foi gravado
 let fila = [], total = 0; // outros arquivos escolhidos juntos, ainda por conferir
@@ -600,7 +642,8 @@ ${avisosDosTitulos()}
 ${alertaFGC()}
 ${cartoesPorInstituicao(grupos)}
 <article class="card"><h2>Carteira</h2>${tabela()}</article>
-${graficoPontos()}`}`;
+${graficoPontos()}
+${cartaoParecer(grupos)}`}`;
   },
 
   carteira() {

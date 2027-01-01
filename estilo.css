@@ -55,3 +55,4 @@ ol.nomes{list-style:none;display:grid;grid-template-columns:repeat(auto-fill,min
 .insts,ol.quadros{margin-bottom:16px}.quadro p{font-size:13px;margin:4px 0}
 .quadro svg{display:block;width:100%;height:auto}.quadro text{fill:var(--mut);font-size:11px}.quadro .ref{stroke:var(--tx);stroke-width:1.5;stroke-dasharray:5 4;opacity:.8}
 ol.nomes small{display:block;color:var(--mut)}
+.parecer ul{padding-left:18px}.parecer li{margin-bottom:6px}ol.pareceres{list-style:none;padding:0}.pareceres li{border:1px solid var(--bd);border-radius:8px;padding:10px;margin-bottom:8px}.pareceres p{margin:2px 0;font-size:13px}.pareceres .up,.pareceres .down{white-space:normal}
