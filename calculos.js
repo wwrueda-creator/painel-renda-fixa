@@ -298,7 +298,50 @@ function posicoes(titulos, data, indices, mercado = false) {
 
 const encerrado = (t, hoje) => Boolean(t.resgatado) || t.vencimento < hoje;
 
-export function carteira(titulos, hoje, indices) {
+const NOMES = { tipo: 'o tipo', aplicado: 'o valor aplicado', inicio: 'a data da aplicação', vencimento: 'o vencimento', indexador: 'o rendimento', taxa: 'a taxa', juros: 'saber se paga juros semestrais' };
+const juntar = (lista) => (lista.length > 1 ? `${lista.slice(0, -1).join(', ')} e ${lista.at(-1)}` : lista[0]);
+const falta = (lista) => `falta${lista.length > 1 ? 'm' : ''} ${juntar(lista)}`;
+
+// Título com dados faltando: só o que dá para saber. O que não dá fica null, com o motivo. Nada é suposto.
+export function parcial(t, hoje, indices) {
+  const motivos = {};
+  const semDado = (...campos) => campos.filter((c) => (c === 'juros'
+    ? ['Tesouro IPCA+', 'Tesouro Prefixado'].includes(t.tipo) && t.juros !== false : t[c] === undefined)).map((c) => NOMES[c]);
+  const encerrada = Boolean(t.vencimento) && t.vencimento < hoje;
+  const ate = t.vencimento ? menor(hoje, t.vencimento) : hoje;
+  const conhecido = { ...t, quantidade: semDado('juros').length ? undefined : t.quantidade };
+  // Bruto: preço oficial ou extrato; sem eles, a estimativa pela taxa, se houver tudo para isso.
+  const mercado = t.tipo && t.vencimento && ate < t.vencimento ? valorDeMercado(conhecido, hoje, indices) : null;
+  const doExtrato = t.valorExtrato && t.dataExtrato <= hoje ? { origem: 'extrato', data: t.dataExtrato, valor: t.valorExtrato } : null;
+  const fonte = mercado?.valor ? mercado : doExtrato;
+  const paraEstimar = semDado('tipo', 'aplicado', 'inicio', 'indexador', 'taxa', 'juros');
+  let bruto = null, origem = null;
+  if (fonte) [bruto, origem] = [fonte.valor, `${fonte.origem} de ${fonte.data.split('-').reverse().join('/')}`];
+  else if (!paraEstimar.length) [bruto, origem] = [centavos(ate > t.inicio ? brutoEm(t, ate, indices) : t.aplicado), 'estimativa'];
+  else motivos.bruto = `${falta(['o valor no extrato'])}, ou ${falta(paraEstimar)}`;
+  // Imposto, custódia e líquido no dia pedido, a partir de um valor bruto.
+  const conta = (valor, data) => {
+    const r = resultado({ tipo: t.tipo, aplicado: t.aplicado, bruto: valor, inicio: t.inicio, data, emissao: t.emissao });
+    const custodia = !ehTesouro(t) ? 0 : centavos(Math.max(valorMedio(t.aplicado, valor) - (t.tipo === 'Tesouro Selic' ? REGRAS.custodiaTesouro.isencaoSelic : 0), 0)
+      * REGRAS.custodiaTesouro.aoAno * Math.max(diasCorridos(t.inicio, data), 0) / 365);
+    return { imposto: centavos(r.ir + r.iof), custodia, liquido: centavos(r.liquido - custodia) };
+  };
+  const paraImposto = semDado('tipo', 'aplicado', 'inicio');
+  const deHoje = bruto !== null && !paraImposto.length ? conta(bruto, ate) : { imposto: null, custodia: null, liquido: null };
+  if (deHoje.liquido === null) motivos.imposto = motivos.liquido = bruto === null ? motivos.bruto : falta(paraImposto);
+  const paraProjetar = semDado('tipo', 'aplicado', 'inicio', 'vencimento', 'indexador', 'taxa', 'juros');
+  const noVencimento = !paraProjetar.length && t.vencimento > t.inicio ? conta(centavos(brutoEm(t, t.vencimento, indices)), t.vencimento).liquido : null;
+  if (noVencimento === null) motivos.noVencimento = paraProjetar.length ? falta(paraProjetar) : 'o vencimento está antes da aplicação';
+  return {
+    ...t, bruto, fonte: origem, ...deHoje, noVencimento, motivos,
+    aplicado: t.aplicado ?? null,
+    ganho: deHoje.liquido === null ? null : centavos(deHoje.liquido - t.aplicado),
+    venc: t.vencimento ? situacaoVencimento(t.vencimento, hoje) : null,
+    encerrado: encerrada,
+  };
+}
+
+export function carteira(titulos, hoje, indices, incompletos = []) {
   const ordenados = [...titulos].sort((a, b) => a.vencimento.localeCompare(b.vencimento));
   const abertos = ordenados.filter((t) => !encerrado(t, hoje));
   const agora = posicoes(abertos, hoje, indices, true);
@@ -325,19 +368,30 @@ export function carteira(titulos, hoje, indices) {
     return montar(t, agora[abertos.indexOf(t)], posicoes(juntos, t.vencimento, indices)[juntos.indexOf(t)], hoje);
   });
   const abertas = linhas.filter((l) => !l.encerrado);
-  const soma = (f) => centavos(abertas.reduce((s, l) => s + f(l), 0));
-  const garantia = fgc(abertas.map((l) => ({ tipo: l.tipo, instituicao: l.instituicao, valor: l.hoje.bruto })));
+  const parciais = incompletos.map((t) => parcial(t, hoje, indices));
+  // Nos totais entram os incompletos que já têm líquido; os demais são contados à parte.
+  const comLiquido = parciais.filter((l) => !l.encerrado && l.liquido !== null);
+  const semLiquido = parciais.filter((l) => !l.encerrado && l.liquido === null);
+  const soma = (f, g) => centavos(abertas.reduce((s, l) => s + f(l), 0) + comLiquido.reduce((s, l) => s + g(l), 0));
+  const garantia = fgc([...abertas.map((l) => ({ tipo: l.tipo, instituicao: l.instituicao, valor: l.hoje.bruto })),
+    ...parciais.filter((l) => !l.encerrado).map((l) => ({ tipo: l.tipo, instituicao: l.instituicao ?? 'Não informada', valor: l.bruto ?? l.aplicado ?? 0 }))]);
   return {
     linhas,
     abertas,
     encerradas: linhas.filter((l) => l.encerrado),
     totais: {
-      aplicado: soma((l) => l.aplicado),
-      bruto: soma((l) => l.hoje.bruto),
-      imposto: soma((l) => l.hoje.ir + l.hoje.iof),
-      custodia: soma((l) => l.hoje.custodia),
-      liquido: soma((l) => l.hoje.liquido),
-      noVencimento: soma((l) => l.fim.liquido),
+      aplicado: soma((l) => l.aplicado, (l) => l.aplicado),
+      bruto: soma((l) => l.hoje.bruto, (l) => l.bruto),
+      imposto: soma((l) => l.hoje.ir + l.hoje.iof, (l) => l.imposto),
+      custodia: soma((l) => l.hoje.custodia, (l) => l.custodia),
+      liquido: soma((l) => l.hoje.liquido, (l) => l.liquido),
+      noVencimento: soma((l) => l.fim.liquido, (l) => l.noVencimento ?? 0),
+    },
+    parciais,
+    foraDoTotal: {
+      quantos: semLiquido.length,
+      aplicado: centavos(semLiquido.reduce((s, l) => s + (l.aplicado ?? 0), 0)),
+      bruto: centavos(semLiquido.reduce((s, l) => s + (l.bruto ?? 0), 0)),
     },
     fgc: garantia,
     fgcVencimento: fgcNoVencimento(abertos, indices, garantia.acimaDoLimite),
@@ -347,8 +401,9 @@ export function carteira(titulos, hoje, indices) {
 
 // Resumo curto: o que vence nos próximos dias e, se nada vencer, o próximo da fila.
 export function proximos(abertas) {
-  const itens = abertas.filter((l) => l.venc.dias <= REGRAS.avisoVencimentoDias);
-  return { itens, proximo: abertas[0] ?? null };
+  const ordenadas = [...abertas].sort((a, b) => a.vencimento.localeCompare(b.vencimento));
+  const itens = ordenadas.filter((l) => l.venc.dias <= REGRAS.avisoVencimentoDias);
+  return { itens, proximo: ordenadas[0] ?? null };
 }
 
 // Venceram há pouco (sem resgate marcado): o total caiu e o dinheiro deve ter caído na conta.

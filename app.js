@@ -48,7 +48,7 @@ function recalcular() {
   titulos = ficticia ? CARTEIRA_FICTICIA : meus.titulos;
   separados = meus.separados;
   hoje = hojeLocal();
-  dados = c.carteira(titulos, hoje, indices);
+  dados = c.carteira(titulos, hoje, indices, separados.filter((s) => s.titulo?.incompleto).map((s) => s.titulo));
 }
 
 // ---------- Pedaços de tela ----------
@@ -77,8 +77,17 @@ function avisosDosTitulos() {
 }
 // O botão nativo vem no idioma do aparelho ("Choose File"): fica escondido atrás de um em português.
 const campoArquivo = (id, rotulo, varios = false) => `<label class="arquivo">${rotulo}<span>Escolher arquivo${varios ? '(s)' : ''}</span><input type="file" id="${id}" accept="application/json,.json"${varios ? ' multiple' : ''}></label>`;
+const comProblema = () => separados.filter((s) => !s.titulo?.incompleto);
+const abertosParciais = () => dados.parciais.filter((l) => !l.encerrado);
+// Abertos com data de vencimento, completos ou não, no mesmo formato das listas.
+const comVencimento = () => [...dados.abertas.map((l) => ({ ...l, valorFim: l.fim.liquido })),
+  ...abertosParciais().filter((l) => l.venc).map((l) => ({ ...l, valorFim: l.noVencimento }))];
+const foraDoNumero = () => {
+  const f = dados.foraDoTotal;
+  return f.quantos ? aviso(`Fora do número acima: ${f.quantos} título(s) sem dados para calcular o líquido${f.aplicado ? ` · aplicado ${R(f.aplicado)}` : ''}${f.bruto ? ` · valor bruto conhecido ${R(f.bruto)}` : ''}. O motivo de cada um está na Carteira.`) : '';
+};
 const cabecalho = (nome) => `<header><h1>${nome}</h1><p>Posição em ${D(hoje)}${ficticia ? ' · carteira fictícia' : ''}</p></header>
-${dataDosDados()}${separados.length ? aviso(`${separados.length} título(s) guardado(s) ${separados.some((s) => s.titulo?.incompleto) ? 'incompleto(s) ou ' : ''}com problema ficaram fora das contas. Nada foi apagado. <a href="#carteira">Corrigir ou apagar na Carteira</a>.`) : ''}`;
+${dataDosDados()}${dados.parciais.length ? aviso(`${dados.parciais.length} título(s) importado(s) com dados faltando: aparecem com o que há, e o resto vazio com o motivo. <a href="#carteira">Completar na Carteira</a>.`) : ''}${comProblema().length ? aviso(`${comProblema().length} título(s) guardado(s) com problema ficaram fora das contas. Nada foi apagado. <a href="#carteira">Corrigir ou apagar na Carteira</a>.`) : ''}`;
 
 const alertaFGC = () => {
   const avisos = dados.fgc.acimaDoLimite.map((i) => aviso(`<b>FGC:</b> ${esc(i)} soma ${R(dados.fgc.porInstituicao[i])}, acima da garantia de ${R(REGRAS.fgc.porInstituicao)}.`));
@@ -92,31 +101,45 @@ const alertaFGC = () => {
 const avisoEncerrados = () => (dados.encerradas.length
   ? `<p class="leg">${dados.encerradas.length} título(s) vencido(s) ou resgatado(s) fora dos totais. <a href="#carteira">Ver na Carteira</a>.</p>` : '');
 
-const listaVencimentos = (linhas) => `<ul class="linha">${linhas.map((l) => `<li class="${l.venc.situacao === 'em dia' ? '' : 'urg'}"><time>${D(l.vencimento)}</time><span>${esc(l.nome)}<small>${esc(l.instituicao)} · ${l.venc.situacao === 'em dia' ? '' : '⚠ '}${prazo(l.venc)}</small></span><b>${R(l.fim.liquido)}</b></li>`).join('')}</ul>`;
+const listaVencimentos = (linhas) => `<ul class="linha">${linhas.map((l) => `<li class="${l.venc.situacao === 'em dia' ? '' : 'urg'}"><time>${D(l.vencimento)}</time><span>${esc(l.nome)}<small>${esc(l.instituicao)} · ${l.venc.situacao === 'em dia' ? '' : '⚠ '}${prazo(l.venc)}</small></span><b>${l.valorFim === null ? '—' : R(l.valorFim)}</b></li>`).join('')}</ul>`;
 
 // O essencial antes do número grande: o que vence, o próximo e o FGC.
 function resumoRapido() {
-  const { itens, proximo } = c.proximos(dados.abertas);
-  const total = itens.reduce((s, l) => s + l.fim.liquido, 0);
+  const { itens, proximo } = c.proximos(comVencimento());
+  const total = itens.reduce((s, l) => s + (l.valorFim ?? 0), 0);
+  const semValor = itens.filter((l) => l.valorFim === null).length;
   const alerta = resumoFGC(dados.fgc, dados.fgcVencimento, dados.fgcTetoVencimento);
   const venceram = c.venceuHaPouco(dados.encerradas);
   const fgc = alerta ? `<span class="atencao">⚠ ${esc(alerta)}</span>` : 'dentro do limite';
-  return `<article class="card curto" aria-label="Resumo rápido">${venceram.length ? `<p class="atencao"><b>⚠ Venceu há pouco:</b> ${venceram.map((l) => `${esc(l.nome)} (${esc(l.instituicao)}), ${R(l.hoje.liquido)}`).join('; ')} (líquido estimado). Confira se o dinheiro caiu na conta.</p>` : ''}<p><b>Nos próximos ${REGRAS.avisoVencimentoDias} dias:</b> ${itens.length ? `<span class="atencao">⚠ ${itens.length} título(s) · ${R(total)} (estimativa)</span>` : 'nada'}</p>
+  return `<article class="card curto" aria-label="Resumo rápido">${venceram.length ? `<p class="atencao"><b>⚠ Venceu há pouco:</b> ${venceram.map((l) => `${esc(l.nome)} (${esc(l.instituicao)}), ${R(l.hoje.liquido)}`).join('; ')} (líquido estimado). Confira se o dinheiro caiu na conta.</p>` : ''}<p><b>Nos próximos ${REGRAS.avisoVencimentoDias} dias:</b> ${itens.length ? `<span class="atencao">⚠ ${itens.length} título(s) · ${semValor === itens.length ? 'valor não calculado: faltam dados' : `${R(total)} (estimativa${semValor ? `, sem ${semValor} com dados faltando` : ''})`}</span>` : 'nada'}</p>
 <p><b>Próximo:</b> ${proximo ? `${esc(proximo.nome)} · ${D(proximo.vencimento)} (${prazo(proximo.venc)})` : 'nenhum título aberto'}</p>
 <p><b>FGC:</b> ${fgc}</p></article>`;
 }
 function venceLogo() {
-  const { itens, proximo } = c.proximos(dados.abertas);
+  const { itens, proximo } = c.proximos(comVencimento());
   const corpo = itens.length ? listaVencimentos(itens)
     : `<p>Nada vence nos próximos ${REGRAS.avisoVencimentoDias} dias.${proximo ? ' O próximo é:' : ''}</p>${proximo ? listaVencimentos([proximo]) : ''}`;
   return `${corpo}<p class="leg"><a href="#vencimentos">Ver todos os vencimentos</a> · valores estimados no vencimento</p>`;
 }
 
 // Nada em aberto: em vez de "R$ 0,00", dizer o que aconteceu.
-const semAbertos = () => (!dados.abertas.length && dados.encerradas.length
+const semAbertos = () => (!dados.abertas.length && !abertosParciais().length && dados.encerradas.length
   ? `<article class="card"><h2>${dados.encerradas.some((l) => l.resgatado) ? 'Todos os seus títulos já venceram ou foram resgatados' : 'Todos os seus títulos já venceram'}</h2><p>Os valores de cada um estão na Carteira. <a href="#carteira">Ver na Carteira</a>.</p></article>` : '');
 
-const tabela = (acoes = false) => `<table class="tb"><thead><tr><th>Título</th><th>Aplicado</th><th>Bruto hoje</th><th>Imposto (estim.)</th><th>Custódia (estim.)</th><th>Líquido hoje</th><th>Ganho líquido</th><th>No vencimento (estim.)</th></tr></thead><tbody>${dados.abertas.map((l) => `<tr><td><b>${esc(l.nome)}</b><small>${esc(l.instituicao)} · vence ${D(l.vencimento)} · ${l.hoje.fonte ? `${l.hoje.fonte.origem} de ${D(l.hoje.fonte.data)}` : 'estimativa'}${l.valorExtrato && l.hoje.fonte?.origem !== 'extrato' ? ` · no extrato de ${D(l.dataExtrato)}: ${R(l.valorExtrato)}` : ''}</small>${acoes && !ficticia ? `<button class="mini" data-resgatar="${esc(l.id)}">Já resgatei</button>` : ''}</td><td data-l="Aplicado">${R(l.aplicado)}</td><td data-l="Bruto hoje">${R(l.hoje.bruto)}</td><td data-l="Imposto (estimado)">${R(l.hoje.ir + l.hoje.iof)}</td><td data-l="Custódia (estimada)">${R(l.hoje.custodia)}</td><td data-l="Líquido hoje"><b>${R(l.hoje.liquido)}</b></td><td data-l="Ganho líquido">${delta(l.ganho)}</td><td data-l="No vencimento (estimativa)">${R(l.fim.liquido)}</td></tr>`).join('')}</tbody></table>`;
+// Campo sem valor fica com traço; o motivo aparece uma vez, junto do nome.
+const celula = (rotulo, valor, mostrar = R) => `<td data-l="${rotulo}">${valor === null ? '—' : mostrar(valor)}</td>`;
+function porQue(l) {
+  const campos = [['bruto', 'bruto'], ['liquido', 'imposto, líquido e ganho'], ['noVencimento', 'valor no vencimento']];
+  const grupos = new Map(l.aplicado === null ? [['não veio no arquivo', ['aplicado']]] : []);
+  for (const [chave, nome] of campos) {
+    const motivo = l.motivos[chave];
+    if (motivo) grupos.set(motivo, [...(grupos.get(motivo) ?? []), nome]);
+  }
+  return [...grupos].map(([motivo, nomes]) => `<small class="motivo">Sem ${esc(nomes.join(', '))}: ${esc(motivo)}.</small>`).join('');
+}
+const linhasParciais = (acoes) => dados.parciais.map((l) => `<tr><td><b>${esc(l.nome ?? 'Sem nome')}</b><small>${esc(l.instituicao ?? 'Não informada')} · ${l.vencimento ? `${l.encerrado ? 'venceu' : 'vence'} ${D(l.vencimento)}` : 'vencimento não informado'} · dados faltando${l.fonte ? ` · ${l.fonte}` : ''}${l.encerrado ? ' · fora dos totais' : ''}</small>${porQue(l)}${acoes ? '<a class="mini" href="#carteira" data-completar>Completar</a>' : ''}</td>${celula('Aplicado', l.aplicado)}${celula('Bruto hoje', l.bruto)}${celula('Imposto (estimado)', l.imposto)}${celula('Custódia (estimada)', l.custodia)}${celula('Líquido hoje', l.liquido)}${celula('Ganho líquido', l.ganho, delta)}${celula('No vencimento (estimativa)', l.noVencimento)}</tr>`).join('');
+
+const tabela = (acoes = false) => `<table class="tb"><thead><tr><th>Título</th><th>Aplicado</th><th>Bruto hoje</th><th>Imposto (estim.)</th><th>Custódia (estim.)</th><th>Líquido hoje</th><th>Ganho líquido</th><th>No vencimento (estim.)</th></tr></thead><tbody>${dados.abertas.map((l) => `<tr><td><b>${esc(l.nome)}</b><small>${esc(l.instituicao)} · vence ${D(l.vencimento)} · ${l.hoje.fonte ? `${l.hoje.fonte.origem} de ${D(l.hoje.fonte.data)}` : 'estimativa'}${l.valorExtrato && l.hoje.fonte?.origem !== 'extrato' ? ` · no extrato de ${D(l.dataExtrato)}: ${R(l.valorExtrato)}` : ''}</small>${acoes && !ficticia ? `<button class="mini" data-resgatar="${esc(l.id)}">Já resgatei</button>` : ''}</td><td data-l="Aplicado">${R(l.aplicado)}</td><td data-l="Bruto hoje">${R(l.hoje.bruto)}</td><td data-l="Imposto (estimado)">${R(l.hoje.ir + l.hoje.iof)}</td><td data-l="Custódia (estimada)">${R(l.hoje.custodia)}</td><td data-l="Líquido hoje"><b>${R(l.hoje.liquido)}</b></td><td data-l="Ganho líquido">${delta(l.ganho)}</td><td data-l="No vencimento (estimativa)">${R(l.fim.liquido)}</td></tr>`).join('')}${linhasParciais(acoes)}</tbody></table>`;
 
 const listaEncerrados = () => (dados.encerradas.length ? `<article class="card"><h2>Vencidos e resgatados (fora dos totais)</h2><ul class="linha">${dados.encerradas.map((l) => `<li><time>${D(l.resgatado ?? l.vencimento)}</time><span>${esc(l.nome)}<small>${esc(l.instituicao)} · ${l.resgatado ? 'resgatado' : 'vencido'} · aplicado ${R(l.aplicado)}</small><small>Na saída (estimativa): bruto ${R(l.hoje.bruto)} · imposto ${R(l.hoje.ir + l.hoje.iof)}${l.hoje.custodia ? ` · custódia ${R(l.hoje.custodia)}` : ''} · líquido ${R(l.hoje.liquido)} · ${delta(l.ganho)}</small></span><span class="acoes">${ficticia ? '' : `${l.resgatado ? `<button class="mini" data-desfazer="${esc(l.id)}">Desfazer</button>` : ''}<button class="mini" data-excluir="${esc(l.id)}">Apagar</button>`}</span></li>`).join('')}</ul></article>` : '');
 
@@ -126,7 +149,7 @@ const textoFalta = (t) => (faltando(t).length
 
 // Títulos incompletos ou com problema: aqui dá para completar, corrigir ou apagar.
 const CAMPOS_SEPARADO = () => [...Object.keys(ROTULOS), 'resgatado'];
-const listaSeparados = () => (separados.length ? `<article class="card"><h2>Guardados ${separados.some((s) => s.titulo?.incompleto) ? 'incompletos ou ' : ''}com problema (fora das contas)</h2>${separados.map(({ titulo, erro }, k) => {
+const listaSeparados = () => (separados.length ? `<article class="card" id="completar"><h2>${dados.parciais.length ? 'Completar ou apagar' : 'Guardados com problema (fora das contas)'}</h2>${separados.map(({ titulo, erro }, k) => {
   const t = titulo && typeof titulo === 'object' ? titulo : {};
   return `<div><p><b>${esc(t.nome ?? 'Sem nome')}</b> · ${esc(t.instituicao ?? 'sem instituição')}${Number.isFinite(t.aplicado) ? ` · aplicado ${R(t.aplicado)}` : ''}${t.incompleto && Number.isFinite(t.valorExtrato) ? ` · no extrato ${R(t.valorExtrato)}` : ''}</p>${aviso(esc(t.incompleto ? textoFalta(t) : erro))}
 <details><summary>Corrigir</summary><form class="grade separado" data-separado="${k}">${CAMPOS_SEPARADO().map((n) => campo(t, k, n, '') + (n === 'tipo' && t.incompleto && (!t.tipo || perguntaJuros(t)) ? campoJuros(t, k, '') : '')).join('')}<button class="acao">Salvar correção</button></form><p class="atencao" role="alert"></p></details>
@@ -444,8 +467,8 @@ const TELAS = {
     return `${cabecalho('Resumo')}
 ${resumoRapido()}
 ${semAbertos() || `<div class="topo">
-<article class="card"><h2>Quanto ganhei · líquido estimado se resgatar hoje</h2><div class="xl${R(t.liquido).length > 15 ? ' longo' : ''}">${R(t.liquido)}</div><p>${delta(t.liquido - t.aplicado)} sobre ${R(t.aplicado)} aplicados</p>
-<div class="comp"><div><small>Bruto</small><b>${R(t.bruto)}</b></div><div><small>Imposto</small><b>${R(t.imposto)}</b></div><div><small>Custódia</small><b>${R(t.custodia)}</b></div><div><small>No vencimento (estimativa)</small><b>${R(t.noVencimento)}</b></div></div></article>
+<article class="card"><h2>Quanto ganhei · líquido estimado se resgatar hoje</h2>${t.aplicado ? `<div class="xl${R(t.liquido).length > 15 ? ' longo' : ''}">${R(t.liquido)}</div><p>${delta(t.liquido - t.aplicado)} sobre ${R(t.aplicado)} aplicados</p>` : '<div class="xl">—</div><p>Nenhum título tem dados para calcular o líquido.</p>'}${foraDoNumero()}
+<div class="comp"><div><small>Bruto</small><b>${R(t.bruto)}</b></div><div><small>Imposto</small><b>${R(t.imposto)}</b></div><div><small>Custódia</small><b>${R(t.custodia)}</b></div><div><small>No vencimento (estimativa)${abertosParciais().some((l) => l.noVencimento === null) ? ', sem os de dados faltando' : ''}</small><b>${dados.abertas.length || abertosParciais().some((l) => l.noVencimento !== null) ? R(t.noVencimento) : '—'}</b></div></div></article>
 <article class="card troca"><h2>Devo trocar algum?</h2>${cartaoTroca()}</article>
 <article class="card vence"><h2>O que vence logo</h2>${venceLogo()}</article>
 </div>
@@ -464,9 +487,11 @@ ${listaEncerrados()}${listaSeparados()}`;
   },
 
   vencimentos() {
-    const anos = [...new Set(dados.abertas.map((l) => l.vencimento.slice(0, 4)))];
+    const lista = comVencimento().sort((a, b) => a.vencimento.localeCompare(b.vencimento));
+    const anos = [...new Set(lista.map((l) => l.vencimento.slice(0, 4)))];
+    const semData = abertosParciais().filter((l) => !l.venc);
     return `${cabecalho('Vencimentos')}<p class="leg">Aparece como “vence logo” quando faltam ${REGRAS.avisoVencimentoDias} dias ou menos. Os valores são o líquido estimado no vencimento.</p>
-${semAbertos()}${anos.map((a) => `<article class="card"><h2>${a}</h2>${listaVencimentos(dados.abertas.filter((l) => l.vencimento.startsWith(a)))}</article>`).join('')}${avisoEncerrados()}`;
+${semAbertos()}${anos.map((a) => `<article class="card"><h2>${a}</h2>${listaVencimentos(lista.filter((l) => l.vencimento.startsWith(a)))}</article>`).join('')}${semData.length ? `<article class="card"><h2>Sem data de vencimento</h2><ul>${semData.map((l) => `<li>${esc(l.nome ?? 'Sem nome')} (${esc(l.instituicao ?? 'Não informada')}): o vencimento não veio no arquivo. <a href="#carteira">Completar</a></li>`).join('')}</ul></article>` : ''}${avisoEncerrados()}`;
   },
 
   comparacao() {
@@ -488,6 +513,7 @@ ${semAbertos()}${anos.map((a) => `<article class="card"><h2>${a}</h2>${listaVenc
 <button class="acao">Comparar</button></form><p id="erro-oferta" class="atencao" role="alert"></p></article>
 ${oferta && !vencidaAOferta(oferta) ? venceHoje() : ''}
 ${resultados}
+${dados.parciais.length ? `<p class="leg">${dados.parciais.length} título(s) com dados faltando não entram nas comparações nem nos gráficos.</p>` : ''}
 <article class="card"><h2>Cada título contra o CDI (${P(cdi)}) e o IPCA (${P(indices.ipca * 100)})</h2><ul class="linha">${dados.abertas.filter((l) => l.dias > 0).map((l) => {
     const ano = c.anual(l.aplicado, l.hoje.liquido, l.dias);
     if (ano === null) return `<li><b>${P((l.ganho / l.aplicado) * 100)}</b><span>${esc(l.nome)}<small>${esc(l.instituicao)} · ganho líquido em ${l.dias} ${l.dias === 1 ? 'dia' : 'dias'}</small></span><small>cedo para<br>comparar</small></li>`;
@@ -680,6 +706,7 @@ tela.addEventListener('click', (e) => {
     card.querySelectorAll('[data-k]').forEach((b) => b.setAttribute('aria-pressed', !ligado && b === chave));
     desenhaLinhas();
   }
+  if (e.target.dataset.completar !== undefined) { e.preventDefault(); if (location.hash !== '#carteira') location.hash = 'carteira'; else document.getElementById('completar')?.scrollIntoView(); }
   for (const acao of ['resgatar', 'desfazer', 'excluir']) if (e.target.dataset[acao]) mudarTitulo(e.target.dataset[acao], acao);
   if (e.target.id === 'salvar') salvarCopia();
   if (e.target.id === 'salvar-ilegivel') {
