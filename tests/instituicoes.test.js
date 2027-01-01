@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { carteira, contraCDI, serie, serieCDI, porInstituicao, brutoEm, resultado, evolucaoCDI, acimaDoCDI, parecer, equivalenteIsento, parcial } from '../calculos.js';
 import { lerImportacao, mesclar, completarComGuardado } from '../importacao.js';
+import { abrir, apagarIncompletos, CHAVES } from '../armazenamento.js';
 
 const indices = { cdi: 0.1, selic: 0.1, ipca: 0.04, data: '2026-12-30', ipcaData: '2026-11-01' };
 const hoje = '2026-12-31';
@@ -164,4 +165,15 @@ test('valor de extrato sem data não é comparado com o CDI', () => {
   const d = carteira([], hoje, indices, [p]);
   const [i] = porInstituicao(d, indices, hoje)[0].itens;
   assert.deepEqual([i.cdi, i.acima, i.semData], [null, null, true]);
+});
+
+test('apagar os incompletos não mexe nos títulos completos nem nos guardados com problema', () => {
+  const itens = new Map();
+  const loja = { getItem: (k) => itens.get(k) ?? null, setItem: (k, v) => itens.set(k, v), removeItem: (k) => itens.delete(k) };
+  const bom = { id: 't1', ...base };
+  itens.set(CHAVES.titulos, JSON.stringify([bom]));
+  itens.set(CHAVES.separados, JSON.stringify([{ nome: 'velho', incompleto: true }, { nome: 'com problema' }, { nome: 'velho 2', incompleto: true }]));
+  assert.equal(apagarIncompletos(loja, abrir(loja)), 2);
+  assert.deepEqual(abrir(loja).titulos, [bom]);
+  assert.deepEqual(abrir(loja).separados.map((s) => s.titulo.nome), ['com problema']);
 });
