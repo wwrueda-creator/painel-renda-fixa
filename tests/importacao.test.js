@@ -14,7 +14,7 @@ test('campo não lido fica vazio, nunca inventado', () => {
   assert.equal(linhas[0].taxa, undefined);
   assert.equal(linhas[0].liquidez, undefined);
   assert.equal(linhas[0].vencimento, undefined);
-  assert.deepEqual(faltando(linhas[0]), ['vencimento', 'taxa', 'liquidez']);
+  assert.deepEqual(faltando(linhas[0]), ['vencimento', 'taxa']);
 });
 
 test('valor com tipo errado conta como não lido', () => {

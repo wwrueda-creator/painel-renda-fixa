@@ -419,7 +419,8 @@ export function compararOferta(linhas, oferta, hoje, indices) {
     if (venceAntes) return { ...comum, avisos: [`vence antes de dar para trocar (a compra da oferta só seria em ${dataCompra.split('-').reverse().join('/')})`] };
     const avisos = [];
     if (!comparavel) avisos.push('a oferta acaba antes deste título: não dá para comparar direto, porque não se sabe quanto o dinheiro renderia depois');
-    if (!l.liquidez) avisos.push('este título não permite resgate antecipado');
+    if (l.liquidez === false) avisos.push('este título não permite resgate antecipado');
+    if (l.liquidez === undefined) avisos.push('não se sabe se este título permite resgate antecipado: confira no banco');
     if (l.tipo === 'Tesouro IPCA+' || l.tipo === 'Tesouro Prefixado') avisos.push('o preço de venda antes do vencimento varia');
     if (comparavel && oferta.vencimento !== l.vencimento) avisos.push('o prazo da oferta é diferente do prazo deste título');
     if (aliquotaNova) avisos.push(`considerando a compra em ${dataCompra.split('-').reverse().join('/')} (próximo dia útil), já com IR de ${Math.round(aliquotaNova * 100)}%`);
@@ -463,7 +464,7 @@ export function validarTitulos(titulos) {
     if (!dataValida(t.inicio)) falha('inicio');
     if (!dataValida(t.vencimento) || t.vencimento <= t.inicio) falha('vencimento');
     if (t.emissao !== undefined && !dataValida(t.emissao)) falha('emissao');
-    if (typeof t.liquidez !== 'boolean') falha('liquidez');
+    if (t.liquidez !== undefined && typeof t.liquidez !== 'boolean') falha('liquidez');
     if (t.valorExtrato !== undefined && !(Number.isFinite(t.valorExtrato) && t.valorExtrato > 0)) falha('valorExtrato');
     if (t.valorExtrato !== undefined && !dataValida(t.dataExtrato)) falha('dataExtrato');
     if (t.quantidade !== undefined && !(Number.isFinite(t.quantidade) && t.quantidade > 0)) falha('quantidade');

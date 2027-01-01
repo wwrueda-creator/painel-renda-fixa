@@ -3,7 +3,10 @@ import { validarTitulos, dataValida, chaveBanco, naoSuportado, diasCorridos } fr
 
 export const TIPOS = ['CDB', 'LCI', 'LCA', 'Tesouro Selic', 'Tesouro IPCA+', 'Tesouro Prefixado'];
 export const INDEXADORES = ['pre', 'cdi', 'selic', 'ipca'];
-const OBRIGATORIOS = ['nome', 'tipo', 'instituicao', 'aplicado', 'inicio', 'vencimento', 'indexador', 'taxa', 'liquidez'];
+// Sem estes não há conta. Nome, instituição e resgate antecipado podem faltar: ficam como "não informado".
+const OBRIGATORIOS = ['tipo', 'aplicado', 'inicio', 'vencimento', 'indexador', 'taxa'];
+const SEM_BANCO = 'Não informada';
+const semNome = (l) => `${l.tipo ?? 'Título'} sem nome`;
 
 // Corta em 80 sem partir um emoji ao meio.
 function cortar(v, limite = 80) {
@@ -68,6 +71,19 @@ export const faltando = (linha) => [...OBRIGATORIOS.filter((campo) => linha[camp
   ...(perguntaJuros(linha) && linha.juros === undefined ? ['juros'] : []),
   // Valor do extrato só serve com a data dele.
   ...(linha.valorExtrato !== undefined && linha.dataExtrato === undefined ? ['dataExtrato'] : [])];
+
+// Título sem algum dado da conta: guardado como veio, fora das contas, para completar depois.
+export function guardarIncompleto(linha) {
+  const limpa = Object.fromEntries(Object.entries(linha).filter(([k, v]) => v !== undefined && !['posicao', 'mesmoTitulo'].includes(k)
+    && (k !== 'juros' || perguntaJuros(linha))));
+  return { nome: semNome(linha), instituicao: SEM_BANCO, ...limpa, incompleto: true };
+}
+
+// O mesmo título incompleto que já foi completado na Carteira.
+export const jaCompletado = (titulos, incompleto) => titulos.some((t) => t.completadoDe === JSON.stringify(incompleto));
+
+// Vários arquivos: o extrato mais antigo primeiro, para o mais novo valer no fim. Sem data, antes de todos.
+export const ordenarPorData = (lidos) => [...lidos].sort((a, b) => (a.extrato.data ?? '').localeCompare(b.extrato.data ?? ''));
 
 export function avisosImportacao(extrato, linhas) {
   const avisos = [];
@@ -149,9 +165,10 @@ function aConfirmar(antes, depois, resgatado) {
 export function mesclar(guardados, linhas, hoje = new Date().toISOString().slice(0, 10)) {
   const prontas = linhas.map((linha, i) => {
     const motivo = deFora(linha) ? 'o painel não calcula Tesouro com juros semestrais, Renda+ nem Educa+' : naoSuportado(linha);
-    if (motivo) throw new Error(`${linha.nome}: ${motivo}.`);
+    if (motivo) throw new Error(`${linha.nome ?? semNome(linha)}: ${motivo}.`);
     const limpa = Object.fromEntries(Object.entries(linha).filter(([k, v]) => v !== undefined && !['juros', 'posicao', 'mesmoTitulo'].includes(k)));
     if (!['cdi', 'selic'].includes(limpa.indexador)) delete limpa.adicional;
+    limpa.instituicao ??= SEM_BANCO;
     return { limpa, posicao: linha.posicao ?? i + 1, escolha: linha.mesmoTitulo, alvo: -1, candidatos: [] };
   });
   // Primeiro os de mesmo valor (duas compras no mesmo dia não trocam de lugar); sempre os abertos antes.
@@ -204,7 +221,7 @@ export function mesclar(guardados, linhas, hoje = new Date().toISOString().slice
     } else {
       let id;
       do { proximo += 1; id = `t${proximo}`; } while (titulos.some((t) => t.id === id));
-      k = titulos.push({ id, ...limpa }) - 1;
+      k = titulos.push({ id, nome: semNome(limpa), ...limpa }) - 1;
     }
     try { validarTitulos([titulos[k]]); } catch (erro) { throw new Error(erro.message.replace(/^Título 1:/, `Título ${posicao}:`)); }
     const resgatado = antes ? undefined : guardados.find((t, i) => t.resgatado && !usados.has(i) && parecido(t, limpa));
