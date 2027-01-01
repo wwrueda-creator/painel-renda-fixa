@@ -389,6 +389,7 @@ const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'o
 const nomeDoMes = (data) => `${MESES[Number(data.slice(5, 7)) - 1]}/${data.slice(2, 4)}`;
 const emMil = (v) => (v >= 1e6 ? `${(v / 1e6).toFixed(2).replace('.', ',')} mi` : v >= 1000 ? `${Math.round(v / 1000)} mil` : String(Math.round(v)));
 
+const semCentavos = (v) => v.toLocaleString('pt-BR', { maximumFractionDigits: 0 });
 function cartaoPatrimonio() {
   const meses = c.evolucaoPatrimonio(titulos, hoje, indices).slice(-12);
   if (!meses.length) return '';
@@ -407,7 +408,7 @@ ${m.bruto > m.aplicado ? `<rect x="${x}" y="${y(m.bruto)}" width="${larg}" heigh
   return `<article class="card patrimonio"><h2>Evolução do patrimônio, mês a mês (valor bruto)</h2>
 <p class="chaves-p"><span class="chave"><i style="background:var(--borda)"></i>aplicado</span><span class="chave"><i style="background:var(--up)"></i>ganho</span></p>
 <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(meses.map((m) => `${nomeDoMes(m.data)}: ${R(m.bruto)}`).join('; '))}">${barras}<line x1="0" x2="${W}" y1="${H - B}" y2="${H - B}" stroke="var(--bd)"/></svg>
-<table class="meses"><thead><tr><th>Mês</th><th>Aplicado</th><th>Patrimônio</th><th>Ganho</th></tr></thead><tbody>${[...meses].reverse().map((m) => `<tr><td>${nomeDoMes(m.data)}<small>${m.doExtrato === m.titulos ? 'extrato' : m.doExtrato ? `${m.doExtrato} de ${m.titulos} do extrato` : 'estimado'}</small></td><td>${R(m.aplicado)}</td><td><b>${R(m.bruto)}</b></td><td>${R(m.ganho)}</td></tr>`).join('')}</tbody></table>
+<table class="meses"><thead><tr><th>Mês</th><th>Aplicado</th><th>Patrimônio</th><th>Ganho</th></tr></thead><caption>em reais, sem os centavos</caption><tbody>${[...meses].reverse().map((m) => `<tr><td>${nomeDoMes(m.data)}<small>${m.doExtrato === m.titulos ? 'extrato' : m.doExtrato ? `${m.doExtrato} de ${m.titulos} do extrato` : 'estimado'}</small></td><td>${semCentavos(m.aplicado)}</td><td><b>${semCentavos(m.bruto)}</b></td><td>${semCentavos(m.ganho)}</td></tr>`).join('')}</tbody></table>
 <p class="leg">A barra cresce com o rendimento e também com o dinheiro novo aplicado. Barras mais claras têm valores estimados pela taxa; cada mês que você importar passa a usar o valor do extrato.${fora ? ` ${fora} título(s) com dados faltando não entram.` : ''}</p></article>`;
 }
 

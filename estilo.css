@@ -60,3 +60,4 @@ ul.arquivos{list-style:none;padding:0;margin-bottom:12px}.arquivos li{padding:6p
 #gravar-todos{width:100%;min-height:48px;font-weight:700}
 .patrimonio{margin-top:16px}.patrimonio svg{display:block;width:100%;max-width:620px;height:auto;margin:6px auto}.patrimonio text{fill:var(--mut);font-size:9px}.patrimonio text.v{fill:var(--tx);font-weight:700}
 table.meses{width:100%;border-collapse:collapse;font-size:12px}.meses th,.meses td{text-align:right;padding:6px 2px;border-bottom:1px solid var(--bd)}.meses th:first-child,.meses td:first-child{text-align:left}.meses small{display:block;color:var(--mut)}
+.meses td{white-space:nowrap}.meses caption{caption-side:bottom;text-align:right;color:var(--mut);padding-top:4px}
